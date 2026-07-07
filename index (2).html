@@ -1,0 +1,1867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>Compliance Register</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<style>
+/* ============================================================
+   DESIGN TOKENS
+   Palette: instrument-panel navy + signal colors for status
+   ============================================================ */
+:root{
+  --navy-950:#0B1B2B;
+  --navy-900:#0F2436;
+  --navy-800:#15304A;
+  --navy-700:#1B3A57;
+  --navy-600:#2A4E6E;
+  --slate-500:#5B7083;
+  --slate-300:#9AACBB;
+  --paper:#F4F6F7;
+  --paper-card:#FFFFFF;
+  --line:#DCE3E8;
+  --ink:#132433;
+  --ink-soft:#4C5E6D;
+
+  --teal:#1F8B6B;
+  --teal-bg:#E4F4EE;
+  --amber:#C4832A;
+  --amber-bg:#FBEEDB;
+  --coral:#C1442C;
+  --coral-bg:#FBE7E2;
+  --neutral-badge:#5B7083;
+  --neutral-bg:#EAEDF0;
+
+  --font-display:'Fraunces', Georgia, serif;
+  --font-body:'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:'JetBrains Mono', 'SF Mono', Consolas, monospace;
+
+  --radius:10px;
+  --radius-sm:6px;
+  --shadow-sm:0 1px 2px rgba(15,36,54,0.06);
+  --shadow-md:0 4px 16px rgba(15,36,54,0.10);
+  --shadow-lg:0 12px 32px rgba(15,36,54,0.16);
+}
+
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;height:100%;}
+body{
+  font-family:var(--font-body);
+  background:var(--paper);
+  color:var(--ink);
+  -webkit-font-smoothing:antialiased;
+  font-size:14px;
+}
+::selection{background:var(--navy-600);color:#fff;}
+button{font-family:inherit;}
+input,select,textarea{font-family:inherit;font-size:14px;}
+a{color:var(--navy-600);}
+.mono{font-family:var(--font-mono);}
+.hidden{display:none !important;}
+:focus-visible{outline:2px solid var(--navy-600);outline-offset:2px;}
+
+/* ---------------- Scrollbar ---------------- */
+::-webkit-scrollbar{width:10px;height:10px;}
+::-webkit-scrollbar-thumb{background:var(--slate-300);border-radius:8px;}
+::-webkit-scrollbar-track{background:transparent;}
+
+/* ============================================================
+   LOGIN SCREEN
+   ============================================================ */
+#loginScreen{
+  min-height:100vh;
+  display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(1200px 600px at 20% -10%, var(--navy-700), var(--navy-950) 60%);
+  padding:24px;
+}
+.login-card{
+  width:100%;max-width:380px;
+  background:var(--paper-card);
+  border-radius:14px;
+  box-shadow:var(--shadow-lg);
+  padding:36px 32px 28px;
+}
+.login-mark{
+  display:flex;align-items:center;gap:10px;margin-bottom:22px;
+}
+.login-mark .dial{
+  width:34px;height:34px;flex:none;
+}
+.login-mark span{
+  font-family:var(--font-display);font-weight:600;font-size:19px;letter-spacing:-0.01em;
+}
+.login-card h1{
+  font-family:var(--font-display);font-size:22px;font-weight:600;margin:0 0 4px;
+}
+.login-card p.sub{margin:0 0 22px;color:var(--ink-soft);font-size:13.5px;}
+.field{margin-bottom:14px;}
+.field label{display:block;font-size:12.5px;font-weight:600;color:var(--ink-soft);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em;}
+.field input,.field select{
+  width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);
+  background:#fff;transition:border-color .15s;
+}
+.field input:focus,.field select:focus{border-color:var(--navy-600);outline:none;}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:10px 18px;border-radius:var(--radius-sm);border:1.5px solid transparent;
+  font-weight:600;font-size:13.5px;cursor:pointer;transition:all .15s;white-space:nowrap;
+}
+.btn-primary{background:var(--navy-800);color:#fff;}
+.btn-primary:hover{background:var(--navy-900);}
+.btn-primary:disabled{opacity:.55;cursor:default;}
+.btn-secondary{background:#fff;border-color:var(--line);color:var(--ink);}
+.btn-secondary:hover{border-color:var(--slate-500);}
+.btn-ghost{background:transparent;color:var(--ink-soft);}
+.btn-ghost:hover{background:var(--neutral-bg);}
+.btn-danger{background:var(--coral-bg);color:var(--coral);}
+.btn-danger:hover{background:#f6cfc5;}
+.btn-block{width:100%;}
+.btn-sm{padding:6px 12px;font-size:12.5px;}
+.btn .spinner{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;animation:spin .7s linear infinite;}
+.btn-secondary .spinner{border:2px solid rgba(19,36,51,.2);border-top-color:var(--ink);}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.login-error{
+  background:var(--coral-bg);color:var(--coral);border-radius:var(--radius-sm);
+  padding:9px 12px;font-size:13px;margin-bottom:14px;display:flex;gap:8px;align-items:flex-start;
+}
+.login-firstrun{
+  background:var(--amber-bg);color:#8a5a17;border-radius:var(--radius-sm);
+  padding:10px 12px;font-size:12.5px;margin-bottom:16px;line-height:1.5;
+}
+.role-toggle{display:flex;gap:6px;margin-bottom:16px;background:var(--neutral-bg);padding:4px;border-radius:8px;}
+.role-toggle button{flex:1;padding:7px;border:none;background:transparent;border-radius:6px;font-weight:600;font-size:12.5px;cursor:pointer;color:var(--ink-soft);}
+.role-toggle button.active{background:#fff;color:var(--ink);box-shadow:var(--shadow-sm);}
+
+/* ============================================================
+   APP SHELL
+   ============================================================ */
+#app{display:none;min-height:100vh;}
+#app.ready{display:flex;}
+
+.sidebar{
+  width:230px;flex:none;background:var(--navy-950);color:#DDE6ED;
+  display:flex;flex-direction:column;position:sticky;top:0;height:100vh;overflow-y:auto;
+}
+.sidebar-brand{
+  display:flex;align-items:center;gap:10px;padding:20px 18px 16px;
+  border-bottom:1px solid rgba(255,255,255,.08);
+}
+.sidebar-brand .dial{width:26px;height:26px;flex:none;}
+.sidebar-brand span{font-family:var(--font-display);font-weight:600;font-size:16px;color:#fff;}
+.sidebar-org{padding:12px 18px 4px;font-size:11px;color:var(--slate-300);text-transform:uppercase;letter-spacing:.06em;}
+.nav{padding:6px 10px;flex:1;}
+.nav-item{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;
+  color:#B9C6D1;font-weight:500;font-size:13.5px;cursor:pointer;margin-bottom:2px;transition:background .12s;
+}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#fff;}
+.nav-item.active{background:var(--navy-700);color:#fff;}
+.nav-item svg{width:17px;height:17px;flex:none;opacity:.9;}
+.nav-badge{
+  margin-left:auto;background:var(--amber);color:#2b1a02;font-size:10.5px;font-weight:700;
+  padding:1px 6px;border-radius:20px;
+}
+.sidebar-footer{padding:12px 14px 16px;border-top:1px solid rgba(255,255,255,.08);}
+.sync-row{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--slate-300);padding:6px 4px;}
+.sync-dot{width:7px;height:7px;border-radius:50%;background:var(--teal);flex:none;}
+.sync-dot.offline{background:var(--coral);}
+.sync-dot.syncing{background:var(--amber);animation:pulse 1s infinite;}
+@keyframes pulse{50%{opacity:.35;}}
+.pending-badge{background:var(--amber);color:#2b1a02;border-radius:20px;font-size:10.5px;font-weight:700;padding:0 6px;margin-left:auto;}
+.sidebar-user{display:flex;align-items:center;gap:8px;margin-top:8px;}
+.sidebar-user .role-pill{
+  font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;
+  background:rgba(255,255,255,.08);padding:2px 8px;border-radius:20px;color:#DDE6ED;
+}
+.lock-btn{margin-left:auto;background:transparent;border:none;color:var(--slate-300);cursor:pointer;padding:4px;border-radius:6px;}
+.lock-btn:hover{color:#fff;background:rgba(255,255,255,.08);}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column;}
+.topbar{
+  position:sticky;top:0;z-index:20;background:rgba(244,246,247,.9);backdrop-filter:blur(6px);
+  padding:16px 28px;border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+}
+.topbar h2{font-family:var(--font-display);font-size:21px;font-weight:600;margin:0;}
+.topbar .actions{display:flex;gap:8px;align-items:center;}
+.content{padding:24px 28px 60px;flex:1;}
+
+/* ============================================================
+   SHARED COMPONENTS
+   ============================================================ */
+.card{background:var(--paper-card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;}
+.grid{display:grid;gap:16px;}
+.stat-grid{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:22px;}
+.stat-card{
+  background:var(--paper-card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px 18px;cursor:pointer;transition:box-shadow .15s, transform .15s;position:relative;overflow:hidden;
+}
+.stat-card:hover{box-shadow:var(--shadow-md);transform:translateY(-1px);}
+.stat-card.selected{border-color:var(--navy-600);box-shadow:0 0 0 2px var(--navy-600) inset;}
+.stat-card .label{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;}
+.stat-card .value{font-family:var(--font-mono);font-size:32px;font-weight:600;margin-top:6px;}
+.stat-card .bar{position:absolute;left:0;top:0;bottom:0;width:4px;}
+.stat-card.c-active .bar{background:var(--teal);} .stat-card.c-active .value{color:var(--teal);}
+.stat-card.c-expiring .bar{background:var(--amber);} .stat-card.c-expiring .value{color:var(--amber);}
+.stat-card.c-expired .bar{background:var(--coral);} .stat-card.c-expired .value{color:var(--coral);}
+.stat-card.c-noexpiry .bar{background:var(--slate-500);} .stat-card.c-noexpiry .value{color:var(--slate-500);}
+
+.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;}
+.badge-active{background:var(--teal-bg);color:var(--teal);}
+.badge-expiring{background:var(--amber-bg);color:var(--amber);}
+.badge-expired{background:var(--coral-bg);color:var(--coral);}
+.badge-noexpiry{background:var(--neutral-bg);color:var(--neutral-badge);}
+
+table{width:100%;border-collapse:collapse;font-size:13.5px;}
+th{
+  text-align:left;padding:10px 12px;border-bottom:2px solid var(--line);font-size:11.5px;
+  text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);font-weight:700;cursor:pointer;user-select:none;white-space:nowrap;
+}
+th:hover{color:var(--ink);}
+th .sort-arrow{opacity:.4;font-size:10px;margin-left:3px;}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;}
+tbody tr{cursor:pointer;transition:background .1s;}
+tbody tr:hover{background:var(--neutral-bg);}
+.num-cell{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-soft);}
+.days-cell{font-family:var(--font-mono);font-weight:600;}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);background:#fff;}
+
+.filters-bar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;align-items:center;}
+.filters-bar select,.filters-bar input{
+  padding:8px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff;font-size:13px;
+}
+.filters-bar .search-input{min-width:200px;flex:1;}
+
+.toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:12px;flex-wrap:wrap;}
+.toolbar-left{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+
+/* Toasts */
+#toastWrap{position:fixed;bottom:20px;right:20px;z-index:200;display:flex;flex-direction:column;gap:8px;max-width:340px;}
+.toast{
+  background:var(--navy-950);color:#fff;padding:12px 16px;border-radius:9px;box-shadow:var(--shadow-lg);
+  font-size:13px;display:flex;align-items:flex-start;gap:10px;animation:toastIn .2s ease;
+}
+.toast.success{background:#12432F;}
+.toast.warning{background:#5A3A0E;}
+.toast.error{background:#5A1D12;}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+
+/* Modal */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(11,27,43,.55);z-index:100;
+  display:flex;align-items:center;justify-content:center;padding:20px;
+}
+.modal{
+  background:#fff;border-radius:14px;width:100%;max-width:620px;max-height:88vh;overflow-y:auto;
+  box-shadow:var(--shadow-lg);
+}
+.modal.modal-lg{max-width:820px;}
+.modal-head{
+  padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;
+  position:sticky;top:0;background:#fff;z-index:2;
+}
+.modal-head h3{margin:0;font-family:var(--font-display);font-size:18px;font-weight:600;}
+.modal-close{background:transparent;border:none;cursor:pointer;color:var(--ink-soft);padding:4px;border-radius:6px;}
+.modal-close:hover{background:var(--neutral-bg);}
+.modal-body{padding:22px;}
+.modal-foot{padding:16px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;position:sticky;bottom:0;background:#fff;}
+
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+.form-grid .span2{grid-column:1/-1;}
+.checkbox-row{display:flex;align-items:center;gap:8px;}
+.checkbox-row input{width:16px;height:16px;}
+
+.detail-list{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px;margin-bottom:18px;}
+.detail-item .dt-label{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);font-weight:600;margin-bottom:3px;}
+.detail-item .dt-value{font-size:14.5px;}
+.detail-item .dt-value.mono{font-family:var(--font-mono);}
+
+.history-item{
+  border-left:2px solid var(--line);padding:4px 0 14px 16px;position:relative;font-size:13px;
+}
+.history-item::before{content:'';position:absolute;left:-5px;top:5px;width:8px;height:8px;border-radius:50%;background:var(--navy-600);}
+.history-item .h-date{color:var(--ink-soft);font-family:var(--font-mono);font-size:11.5px;}
+
+/* Progress ring (signature element for compliance %) */
+.ring-wrap{position:relative;width:64px;height:64px;flex:none;}
+.ring-wrap svg{transform:rotate(-90deg);}
+.ring-bg{fill:none;stroke:var(--line);stroke-width:6;}
+.ring-fg{fill:none;stroke-width:6;stroke-linecap:round;transition:stroke-dashoffset .5s ease;}
+.ring-label{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-family:var(--font-mono);font-weight:700;font-size:14px;
+}
+
+.vessel-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:14px;}
+.vessel-card-head{display:flex;align-items:center;gap:14px;margin-bottom:14px;}
+.vessel-card-head .vc-title{font-weight:700;font-size:15.5px;}
+.vessel-card-head .vc-sub{color:var(--ink-soft);font-size:12.5px;}
+.doc-chip-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;}
+.doc-chip{
+  border:1.5px solid var(--line);border-radius:8px;padding:9px 11px;font-size:12.5px;cursor:pointer;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;transition:all .12s;
+}
+.doc-chip.present{border-color:var(--teal);background:var(--teal-bg);}
+.doc-chip.missing{border-color:var(--line);background:var(--neutral-bg);color:var(--ink-soft);}
+.doc-chip.missing:hover{border-color:var(--navy-600);}
+.doc-chip .chip-dot{width:8px;height:8px;border-radius:50%;flex:none;}
+.doc-chip.present .chip-dot{background:var(--teal);}
+.doc-chip.missing .chip-dot{background:var(--slate-300);}
+
+.empty-state{text-align:center;padding:50px 20px;color:var(--ink-soft);}
+.empty-state svg{width:44px;height:44px;opacity:.35;margin-bottom:10px;}
+.empty-state .es-title{font-weight:600;color:var(--ink);margin-bottom:4px;}
+
+.section-title{font-family:var(--font-display);font-size:17px;font-weight:600;margin:26px 0 12px;}
+.section-title:first-child{margin-top:0;}
+.help-text{font-size:12px;color:var(--ink-soft);margin-top:4px;}
+
+.tag-list{display:flex;flex-wrap:wrap;gap:8px;}
+.tag-pill{
+  display:flex;align-items:center;gap:6px;background:var(--neutral-bg);border-radius:20px;padding:5px 6px 5px 12px;font-size:12.5px;font-weight:500;
+}
+.tag-pill button{background:transparent;border:none;cursor:pointer;color:var(--ink-soft);padding:2px;border-radius:50%;display:flex;}
+.tag-pill button:hover{background:rgba(0,0,0,.08);color:var(--coral);}
+
+.matrix-table th,.matrix-table td{text-align:center;}
+.matrix-table td:first-child,.matrix-table th:first-child{text-align:left;}
+
+.settings-nav{display:flex;gap:6px;margin-bottom:20px;border-bottom:1px solid var(--line);flex-wrap:wrap;}
+.settings-nav button{
+  padding:9px 4px;margin-right:18px;background:transparent;border:none;border-bottom:2px solid transparent;
+  font-weight:600;font-size:13.5px;color:var(--ink-soft);cursor:pointer;
+}
+.settings-nav button.active{color:var(--navy-900);border-color:var(--navy-700);}
+
+.changelog-item{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12.5px;}
+.changelog-item:last-child{border-bottom:none;}
+.changelog-item .cl-time{font-family:var(--font-mono);color:var(--ink-soft);white-space:nowrap;}
+
+.password-indicator{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--teal);font-weight:600;}
+.password-indicator .dot{width:7px;height:7px;border-radius:50%;background:var(--teal);}
+
+@media (max-width:880px){
+  .sidebar{position:fixed;left:0;top:0;bottom:0;transform:translateX(-100%);transition:transform .2s;z-index:50;}
+  .sidebar.open{transform:translateX(0);}
+  .content{padding:18px;}
+  .topbar{padding:14px 18px;}
+  .form-grid{grid-template-columns:1fr;}
+  .detail-list{grid-template-columns:1fr;}
+}
+.menu-toggle{display:none;background:transparent;border:none;cursor:pointer;padding:6px;}
+@media (max-width:880px){.menu-toggle{display:flex;}}
+</style>
+</head>
+<body>
+
+<!-- ============================================================
+     LOGIN SCREEN
+     ============================================================ -->
+<div id="loginScreen">
+  <div class="login-card">
+    <div class="login-mark">
+      <svg class="dial" viewBox="0 0 34 34"><circle cx="17" cy="17" r="15" fill="none" stroke="#1B3A57" stroke-width="2.5"/><path d="M17 8 L17 17 L23 20" stroke="#C4832A" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>
+      <span>Compliance Register</span>
+    </div>
+    <h1 id="loginTitle">Sign in</h1>
+    <p class="sub" id="loginSub">Enter your password to continue.</p>
+
+    <div id="firstRunNotice" class="login-firstrun hidden">
+      No password has been set yet. Enter and confirm a new <b>Editor</b> password below to finish setup. You can add a Viewer password afterward in Settings.
+    </div>
+
+    <div id="loginError" class="login-error hidden"></div>
+
+    <form id="loginForm">
+      <div class="field" id="passwordField">
+        <label>Password</label>
+        <input type="password" id="loginPassword" autocomplete="current-password" required>
+      </div>
+      <div class="field hidden" id="confirmField">
+        <label>Confirm Password</label>
+        <input type="password" id="loginPasswordConfirm" autocomplete="new-password">
+        <div class="help-text">Minimum 6 characters.</div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn">
+        <span class="btn-label">Sign in</span>
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- ============================================================
+     APP SHELL
+     ============================================================ -->
+<div id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <svg class="dial" viewBox="0 0 34 34"><circle cx="17" cy="17" r="15" fill="none" stroke="#DDE6ED" stroke-width="2.5"/><path d="M17 8 L17 17 L23 20" stroke="#C4832A" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>
+      <span>Compliance Register</span>
+    </div>
+    <div class="sidebar-org" id="sidebarOrg">Organization</div>
+    <nav class="nav" id="navList"></nav>
+    <div class="sidebar-footer">
+      <div class="sync-row">
+        <div class="sync-dot" id="syncDot"></div>
+        <span id="syncLabel">Synced</span>
+        <span class="pending-badge hidden" id="pendingBadge">0</span>
+      </div>
+      <div class="sidebar-user">
+        <span class="role-pill" id="roleLabel">EDITOR</span>
+        <button class="lock-btn" id="lockBtn" title="Lock session">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button class="menu-toggle" id="menuToggle"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <h2 id="pageTitle">Dashboard</h2>
+      </div>
+      <div class="actions" id="topbarActions"></div>
+    </div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+
+<div id="toastWrap"></div>
+<div id="modalRoot"></div>
+
+<script>
+/* ============================================================
+   CONFIG
+   ============================================================ */
+const CONFIG = {
+  API_URL: 'https://script.google.com/macros/s/AKfycbxFQHRcBFbFOQas8RJzlEKW30HW19vJYdVIlyAqFhx9wWBHas09Zc9FiN6_PRwNJpiKPw/exec',
+  APP_NAME: 'Compliance Register',
+  CACHE_KEY: 'dctrack_cache_v1',
+  SESSION_KEY: 'dctrack_session_v1',
+  QUEUE_KEY: 'dctrack_queue_v1',
+  REMINDER_DEFAULT_DAYS: [90, 60, 30, 7]
+};
+
+/* ============================================================
+   GLOBAL STATE
+   ============================================================ */
+const STATE = {
+  auth: { role: null, passwordHash: null }, // role: 'editor' | 'viewer'
+  firstRun: false,
+  pendingFirstRunRole: 'editor',
+  documents: [],
+  companies: [],       // company/vessel pairing rows
+  licTypes: [],
+  vTypes: [],
+  settings: {},
+  docTypeRules: [],    // {vtype, docType, required}
+  changelog: [],
+  users: [],
+  currentTab: 'dashboard',
+  isSaving: false,
+  syncing: false,
+  online: navigator.onLine,
+  queue: [],
+  dashboardFilter: null, // 'active'|'expiring'|'expired'|'noexpiry'|null
+  docsFilters: { company:'', vessel:'', vtype:'', type:'', status:'', dateFrom:'', dateTo:'', search:'' },
+  docsSort: { col: 'expiry', dir: 'asc' },
+  docsSelected: new Set(),
+  idleTimer: null,
+};
+
+/* ============================================================
+   BOOT
+   ============================================================ */
+window.addEventListener('DOMContentLoaded', boot);
+window.addEventListener('online', () => { STATE.online = true; updateSyncIndicator(); flushQueue(); });
+window.addEventListener('offline', () => { STATE.online = false; updateSyncIndicator(); });
+window.addEventListener('focus', () => { if (STATE.auth.role) syncFromServer(true); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && STATE.auth.role) syncFromServer(true); });
+
+function boot(){
+  loadCache();
+  const session = getSession();
+  if (session && session.role && session.passwordHash){
+    STATE.auth = { role: session.role, passwordHash: session.passwordHash };
+    enterApp();
+  } else {
+    checkFirstRun();
+  }
+  wireLoginForm();
+  wireGlobalShortcuts();
+  setInterval(flushQueue, 30000);
+}
+
+/* ============================================================
+   UTILITIES
+   ============================================================ */
+async function sha256Hex(text){
+  const enc = new TextEncoder().encode(text);
+  const buf = await crypto.subtle.digest('SHA-256', enc);
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2,'0')).join('');
+}
+
+function uid(prefix){ return prefix + '-' + Math.random().toString(36).slice(2,10).toUpperCase(); }
+
+function todayISO(){ return new Date().toISOString().slice(0,10); }
+
+function daysBetween(dateStr){
+  if (!dateStr) return null;
+  const today = new Date(); today.setHours(0,0,0,0);
+  const target = new Date(dateStr + 'T00:00:00');
+  if (isNaN(target.getTime())) return null;
+  return Math.round((target - today) / 86400000);
+}
+
+function fmtDate(dateStr){
+  if (!dateStr) return '—';
+  const d = new Date(dateStr + 'T00:00:00');
+  if (isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
+}
+
+function docStatus(doc){
+  if (doc.noExpiry === true || doc.noExpiry === 'true') return 'noexpiry';
+  const d = daysBetween(doc.expiry);
+  if (d === null) return 'noexpiry';
+  if (d < 0) return 'expired';
+  if (d <= 30) return 'expiring';
+  return 'active';
+}
+
+function statusLabel(status, doc){
+  if (status === 'expired'){
+    const d = Math.abs(daysBetween(doc.expiry));
+    return d + 'd overdue';
+  }
+  if (status === 'expiring') return daysBetween(doc.expiry) + 'd left';
+  if (status === 'active') return 'Active';
+  return 'No expiry';
+}
+
+function escapeHtml(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function el(html){ const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
+
+function toast(msg, type='success'){
+  const wrap = document.getElementById('toastWrap');
+  const icons = { success:'✓', warning:'!', error:'✕' };
+  const node = el(`<div class="toast ${type}"><span>${icons[type]||''}</span><span>${escapeHtml(msg)}</span></div>`);
+  wrap.appendChild(node);
+  setTimeout(() => { node.style.opacity='0'; node.style.transition='opacity .3s'; setTimeout(()=>node.remove(), 300); }, 3800);
+}
+
+function btnLoad(btn){
+  if (!btn) return;
+  btn.dataset.origHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> ' + (btn.dataset.loadingText || 'Working…');
+}
+function btnReset(btn){
+  if (!btn) return;
+  btn.disabled = false;
+  if (btn.dataset.origHtml) btn.innerHTML = btn.dataset.origHtml;
+}
+
+/* ============================================================
+   SESSION / LOCAL CACHE
+   ============================================================ */
+function getSession(){
+  try { return JSON.parse(sessionStorage.getItem(CONFIG.SESSION_KEY) || 'null'); } catch(e){ return null; }
+}
+function setSession(obj){ sessionStorage.setItem(CONFIG.SESSION_KEY, JSON.stringify(obj)); }
+function clearSession(){ sessionStorage.removeItem(CONFIG.SESSION_KEY); }
+
+function saveCache(){
+  const snapshot = {
+    documents: STATE.documents, companies: STATE.companies, licTypes: STATE.licTypes,
+    vTypes: STATE.vTypes, settings: STATE.settings, docTypeRules: STATE.docTypeRules,
+    changelog: STATE.changelog, users: STATE.users, savedAt: Date.now()
+  };
+  try { localStorage.setItem(CONFIG.CACHE_KEY, JSON.stringify(snapshot)); } catch(e){}
+}
+function loadCache(){
+  try {
+    const raw = JSON.parse(localStorage.getItem(CONFIG.CACHE_KEY) || 'null');
+    if (raw){
+      STATE.documents = raw.documents || [];
+      STATE.companies = raw.companies || [];
+      STATE.licTypes = raw.licTypes || [];
+      STATE.vTypes = raw.vTypes || [];
+      STATE.settings = raw.settings || {};
+      STATE.docTypeRules = raw.docTypeRules || [];
+      STATE.changelog = raw.changelog || [];
+      STATE.users = raw.users || [];
+    }
+  } catch(e){}
+  try { STATE.queue = JSON.parse(localStorage.getItem(CONFIG.QUEUE_KEY) || '[]'); } catch(e){ STATE.queue = []; }
+}
+function saveQueue(){ localStorage.setItem(CONFIG.QUEUE_KEY, JSON.stringify(STATE.queue)); }
+
+/* ============================================================
+   API LAYER  (GET-only, password in every request)
+   ============================================================ */
+function apiUrl(action, params){
+  const usp = new URLSearchParams(params || {});
+  usp.set('action', action);
+  if (STATE.auth.passwordHash) usp.set('passwordHash', STATE.auth.passwordHash);
+  usp.set('user', STATE.auth.role || '');
+  return CONFIG.API_URL + '?' + usp.toString();
+}
+
+async function apiCall(action, params){
+  if (!CONFIG.API_URL || CONFIG.API_URL.indexOf('PASTE_YOUR') === 0){
+    throw new Error('API_URL is not configured yet. Edit CONFIG.API_URL in index.html.');
+  }
+  const res = await fetch(apiUrl(action, params), { method:'GET' });
+  if (!res.ok) throw new Error('Network error: ' + res.status);
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+/** Queue a write for offline retry. Applied optimistically to local state first. */
+function queueWrite(action, params){
+  STATE.queue.push({ action, params, ts: Date.now() });
+  saveQueue();
+  updateSyncIndicator();
+  if (STATE.online) flushQueue();
+}
+
+async function flushQueue(){
+  if (!STATE.online || STATE.queue.length === 0 || STATE.syncing) { updateSyncIndicator(); return; }
+  STATE.syncing = true; updateSyncIndicator();
+  const remaining = [];
+  for (const item of STATE.queue){
+    try { await apiCall(item.action, item.params); }
+    catch(e){ remaining.push(item); }
+  }
+  STATE.queue = remaining;
+  saveQueue();
+  STATE.syncing = false;
+  updateSyncIndicator();
+  if (remaining.length === 0) syncFromServer(true);
+}
+
+function updateSyncIndicator(){
+  const dot = document.getElementById('syncDot');
+  const label = document.getElementById('syncLabel');
+  const badge = document.getElementById('pendingBadge');
+  if (!dot) return;
+  dot.className = 'sync-dot';
+  if (!STATE.online){ dot.classList.add('offline'); label.textContent = 'Offline'; }
+  else if (STATE.syncing){ dot.classList.add('syncing'); label.textContent = 'Syncing…'; }
+  else { label.textContent = 'Synced'; }
+  if (STATE.queue.length > 0){ badge.textContent = STATE.queue.length; badge.classList.remove('hidden'); }
+  else badge.classList.add('hidden');
+}
+
+/* ============================================================
+   AUTH FLOW
+   ============================================================ */
+async function checkFirstRun(){
+  try {
+    const data = await apiCall('verifyAuth', {});
+    if (data.firstRun){
+      STATE.firstRun = true;
+      showFirstRunUI();
+    }
+  } catch(e){
+    // If offline or misconfigured, allow retry via normal login submit
+  }
+}
+
+function showFirstRunUI(){
+  document.getElementById('firstRunNotice').classList.remove('hidden');
+  document.getElementById('confirmField').classList.remove('hidden');
+  document.getElementById('loginTitle').textContent = 'Set up Editor password';
+  document.getElementById('loginSub').textContent = 'This will be the first Editor password for this register.';
+  document.querySelector('#loginSubmitBtn .btn-label').textContent = 'Create password';
+}
+
+function wireLoginForm(){
+  document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('loginSubmitBtn');
+    const pw = document.getElementById('loginPassword').value;
+    const errBox = document.getElementById('loginError');
+    errBox.classList.add('hidden');
+
+    if (STATE.firstRun){
+      const confirm = document.getElementById('loginPasswordConfirm').value;
+      if (pw.length < 6){ showLoginError('Password must be at least 6 characters.'); return; }
+      if (pw !== confirm){ showLoginError('Passwords do not match.'); return; }
+      btnLoad(btn);
+      try {
+        const hash = await sha256Hex(pw);
+        await apiCall('setPassword', { targetRole:'editor', newHash: hash, passwordHash: hash });
+        STATE.auth = { role:'editor', passwordHash: hash };
+        setSession(STATE.auth);
+        toast('Editor password created.', 'success');
+        enterApp();
+      } catch(err){ showLoginError(err.message); }
+      finally { btnReset(btn); }
+      return;
+    }
+
+    btnLoad(btn);
+    try {
+      const hash = await sha256Hex(pw);
+      const data = await apiCall('verifyAuth', { passwordHash: hash });
+      if (data.firstRun){ STATE.firstRun = true; showFirstRunUI(); btnReset(btn); return; }
+      STATE.auth = { role: data.role, passwordHash: hash };
+      setSession(STATE.auth);
+      enterApp();
+    } catch(err){
+      showLoginError(err.message);
+    } finally { btnReset(btn); }
+  });
+}
+
+function showLoginError(msg){
+  const box = document.getElementById('loginError');
+  box.textContent = msg;
+  box.classList.remove('hidden');
+}
+
+function lockSession(){
+  clearSession();
+  STATE.auth = { role:null, passwordHash:null };
+  document.getElementById('app').classList.remove('ready');
+  document.getElementById('loginScreen').style.display = 'flex';
+  document.getElementById('loginPassword').value = '';
+  document.getElementById('loginError').classList.add('hidden');
+  clearTimeout(STATE.idleTimer);
+}
+
+function enterApp(){
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('app').classList.add('ready');
+  document.getElementById('roleLabel').textContent = STATE.auth.role.toUpperCase();
+  buildNav();
+  renderTopbarActions();
+  document.getElementById('lockBtn').onclick = lockSession;
+  document.getElementById('menuToggle').onclick = () => document.getElementById('sidebar').classList.toggle('open');
+  resetIdleTimer();
+  ['mousemove','keydown','click','scroll'].forEach(evt => document.addEventListener(evt, resetIdleTimer, { passive:true }));
+  syncFromServer(false).then(() => { setTab(STATE.currentTab || 'dashboard'); });
+  if (STATE.documents.length || STATE.companies.length) setTab(STATE.currentTab || 'dashboard'); // instant paint from cache
+  updateSyncIndicator();
+}
+
+function resetIdleTimer(){
+  clearTimeout(STATE.idleTimer);
+  const minutes = parseInt(STATE.settings.sessionTimeoutMinutes || '30', 10) || 30;
+  STATE.idleTimer = setTimeout(() => { lockSession(); toast('Session timed out due to inactivity.', 'warning'); }, minutes * 60000);
+}
+
+/* ============================================================
+   SYNC FROM SERVER
+   ============================================================ */
+async function syncFromServer(silent){
+  if (!STATE.online) return;
+  STATE.syncing = true; updateSyncIndicator();
+  try {
+    const data = await apiCall('getAll', {});
+    STATE.documents = data.documents || [];
+    STATE.companies = data.companies || [];
+    STATE.licTypes = data.licTypes || [];
+    STATE.vTypes = data.vTypes || [];
+    STATE.settings = data.settings || {};
+    STATE.docTypeRules = data.docTypeRules || [];
+    STATE.changelog = data.changelog || [];
+    STATE.users = data.users || [];
+    saveCache();
+    resetIdleTimer();
+    renderCurrentTab();
+    if (!silent) {} // no-op, silent handled by caller
+  } catch(err){
+    if (!silent) toast('Could not reach the server — showing cached data.', 'warning');
+  } finally {
+    STATE.syncing = false; updateSyncIndicator();
+  }
+}
+
+/* ============================================================
+   NAVIGATION
+   ============================================================ */
+const TABS = [
+  { id:'dashboard', label:'Dashboard', icon:'M4 13h6V4H4v9zm0 7h6v-5H4v5zm10 0h6V11h-6v9zm0-16v5h6V4h-6z' },
+  { id:'documents', label:'Documents', icon:'M6 2h9l5 5v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM14 2v6h6' },
+  { id:'tracker', label:'Doc Tracker', icon:'M9 12l2 2 4-4M12 3l8 4v5c0 5-3.5 9-8 10-4.5-1-8-5-8-10V7l8-4z' },
+  { id:'companies', label:'Companies', icon:'M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1' },
+  { id:'reminders', label:'Reminders', icon:'M12 3a6 6 0 0 0-6 6c0 5-2 6-2 7h16s-2-1-2-7a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0' },
+  { id:'settings', label:'Settings', icon:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8-3a8 8 0 0 0-.1-1.2l2-1.6-2-3.4-2.3 1a8 8 0 0 0-2-1.2L15 3H9l-.6 2.6a8 8 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6A8 8 0 0 0 4 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.3-1c.6.5 1.3.9 2 1.2L9 21h6l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z' },
+];
+
+function buildNav(){
+  const nav = document.getElementById('navList');
+  nav.innerHTML = '';
+  TABS.forEach(t => {
+    const item = el(`<div class="nav-item" data-tab="${t.id}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="${t.icon}"/></svg>
+      <span>${t.label}</span>
+      ${t.id === 'documents' ? '<span class="nav-badge hidden" id="expiringBadge"></span>' : ''}
+    </div>`);
+    item.addEventListener('click', () => { setTab(t.id); document.getElementById('sidebar').classList.remove('open'); });
+    nav.appendChild(item);
+  });
+  document.getElementById('sidebarOrg').textContent = STATE.settings.orgName || 'Organization';
+}
+
+function setTab(tabId){
+  STATE.currentTab = tabId;
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.tab === tabId));
+  const tabMeta = TABS.find(t => t.id === tabId);
+  document.getElementById('pageTitle').textContent = tabMeta ? tabMeta.label : '';
+  document.getElementById('sidebarOrg').textContent = STATE.settings.orgName || 'Organization';
+  renderTopbarActions();
+  renderCurrentTab();
+  updateExpiringBadge();
+}
+
+function renderCurrentTab(){
+  const map = {
+    dashboard: renderDashboard, documents: renderDocuments, tracker: renderTracker,
+    companies: renderCompanies, reminders: renderReminders, settings: renderSettings
+  };
+  const fn = map[STATE.currentTab] || renderDashboard;
+  fn();
+}
+
+function updateExpiringBadge(){
+  const badge = document.getElementById('expiringBadge');
+  if (!badge) return;
+  const n = STATE.documents.filter(d => ['expiring','expired'].includes(docStatus(d))).length;
+  if (n > 0){ badge.textContent = n; badge.classList.remove('hidden'); } else badge.classList.add('hidden');
+}
+
+function isEditor(){ return STATE.auth.role === 'editor'; }
+
+/* ============================================================
+   SHORTCUTS
+   ============================================================ */
+function wireGlobalShortcuts(){
+  document.addEventListener('keydown', (e) => {
+    if (!STATE.auth.role) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+      if (e.key === 'Escape') closeModal();
+      return;
+    }
+    if (e.key === 'n' || e.key === 'N'){ if (STATE.currentTab === 'documents' && isEditor()) openDocumentModal(null); }
+    if (e.key === 'Escape') closeModal();
+  });
+}
+
+/* ============================================================
+   MODAL HELPERS
+   ============================================================ */
+function openModal(html, opts){
+  closeModal();
+  const overlay = el(`<div class="modal-overlay" id="activeModalOverlay"></div>`);
+  const modal = el(html);
+  if (opts && opts.large) modal.classList.add('modal-lg');
+  overlay.appendChild(modal);
+  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeModal(); });
+  document.getElementById('modalRoot').appendChild(overlay);
+  return overlay;
+}
+function closeModal(){
+  const overlay = document.getElementById('activeModalOverlay');
+  if (overlay) overlay.remove();
+}
+</script>
+<script>
+
+/* ============================================================
+   TOPBAR ACTIONS PER TAB
+   ============================================================ */
+function renderTopbarActions(){
+  const wrap = document.getElementById('topbarActions');
+  wrap.innerHTML = '';
+  const add = (html, handler) => { const b = el(html); b.addEventListener('click', handler); wrap.appendChild(b); return b; };
+
+  if (STATE.currentTab === 'documents'){
+    add(`<button class="btn btn-secondary btn-sm" id="exportXlsxBtn">Export Excel</button>`, exportDocumentsExcel);
+    add(`<button class="btn btn-secondary btn-sm" id="exportPdfBtn">Export PDF</button>`, exportDocumentsPdf);
+    if (isEditor()) add(`<button class="btn btn-primary btn-sm">+ Add Document</button>`, () => openDocumentModal(null));
+  } else if (STATE.currentTab === 'tracker'){
+    add(`<button class="btn btn-secondary btn-sm">Export Compliance Report</button>`, exportComplianceExcel);
+  } else if (STATE.currentTab === 'companies'){
+    if (isEditor()) add(`<button class="btn btn-primary btn-sm">+ Add Company</button>`, () => openCompanyModal(null));
+  } else if (STATE.currentTab === 'settings'){
+    // handled within settings tab itself
+  }
+}
+
+/* ============================================================
+   DASHBOARD
+   ============================================================ */
+function renderDashboard(){
+  const c = document.getElementById('content');
+  const docs = STATE.documents;
+  const counts = { active:0, expiring:0, expired:0, noexpiry:0 };
+  docs.forEach(d => counts[docStatus(d)]++);
+
+  const companiesSet = new Set(STATE.companies.map(c => c.company).filter(Boolean));
+  const vesselsSet = new Set(STATE.companies.map(c => c.company + '|' + c.vessel).filter(Boolean));
+
+  c.innerHTML = `
+    <div class="grid stat-grid">
+      ${statCard('active','Active','var(--teal)',counts.active)}
+      ${statCard('expiring','Expiring ≤30d','var(--amber)',counts.expiring)}
+      ${statCard('expired','Expired','var(--coral)',counts.expired)}
+      ${statCard('noexpiry','No Expiry','var(--slate-500)',counts.noexpiry)}
+    </div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;margin-bottom:22px;">
+      <div class="card"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Companies</div><div style="font-family:var(--font-mono);font-size:28px;font-weight:600;margin-top:6px;">${companiesSet.size}</div></div>
+      <div class="card"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Vessels</div><div style="font-family:var(--font-mono);font-size:28px;font-weight:600;margin-top:6px;">${vesselsSet.size}</div></div>
+    </div>
+    <div class="section-title">Missing Documents by Vessel</div>
+    <div id="missingSummary" class="card" style="padding:0;overflow:hidden;"></div>
+    <div class="section-title">Expiry Table</div>
+    <div class="toolbar"><div class="toolbar-left"><span class="help-text" id="dashFilterLabel">Showing all documents</span></div></div>
+    <div class="table-wrap"><table id="dashTable"></table></div>
+  `;
+
+  document.querySelectorAll('.stat-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const key = card.dataset.key;
+      STATE.dashboardFilter = STATE.dashboardFilter === key ? null : key;
+      renderDashboard();
+    });
+  });
+
+  renderMissingSummary();
+  renderDashboardTable();
+
+  function statCard(key, label, color, value){
+    const selected = STATE.dashboardFilter === key ? 'selected' : '';
+    return `<div class="stat-card c-${key} ${selected}" data-key="${key}">
+      <div class="bar"></div>
+      <div class="label">${label}</div>
+      <div class="value">${value}</div>
+    </div>`;
+  }
+}
+
+function renderDashboardTable(){
+  const table = document.getElementById('dashTable');
+  let docs = STATE.documents.slice();
+  if (STATE.dashboardFilter) docs = docs.filter(d => docStatus(d) === STATE.dashboardFilter);
+  document.getElementById('dashFilterLabel').textContent = STATE.dashboardFilter
+    ? 'Filtered: ' + STATE.dashboardFilter + ' (' + docs.length + ')'
+    : 'Showing all documents (' + docs.length + ')';
+  docs.sort((a,b) => (a.expiry||'9999').localeCompare(b.expiry||'9999'));
+  docs = docs.slice(0, 60);
+  table.innerHTML = `<thead><tr><th>Vessel</th><th>Company</th><th>Document</th><th>Number</th><th>Expiry</th><th>Status</th></tr></thead>
+    <tbody>${docs.map(d => docRowHtml(d)).join('') || emptyRow(6)}</tbody>`;
+  table.querySelectorAll('tbody tr[data-id]').forEach(r => r.addEventListener('click', () => openDocumentView(r.dataset.id)));
+}
+
+function docRowHtml(d){
+  const status = docStatus(d);
+  return `<tr data-id="${d.id}">
+    <td>${escapeHtml(d.vessel)}</td>
+    <td>${escapeHtml(d.company)}</td>
+    <td>${escapeHtml(d.type)}</td>
+    <td class="num-cell">${escapeHtml(d.num)}</td>
+    <td class="mono">${fmtDate(d.expiry)}</td>
+    <td><span class="badge badge-${status}">${statusLabel(status, d)}</span></td>
+  </tr>`;
+}
+function emptyRow(cols){ return `<tr><td colspan="${cols}" style="text-align:center;color:var(--ink-soft);padding:26px;">No documents found.</td></tr>`; }
+
+function renderMissingSummary(){
+  const box = document.getElementById('missingSummary');
+  const vessels = STATE.companies;
+  if (vessels.length === 0){ box.innerHTML = `<div class="empty-state" style="padding:24px;">No vessels registered yet.</div>`; return; }
+  const rows = vessels.map(v => {
+    const required = requiredDocTypesFor(v.vtype);
+    const present = new Set(STATE.documents.filter(d => d.company === v.company && d.vessel === v.vessel).map(d => d.type));
+    const missing = required.filter(t => !present.has(t));
+    return { v, missing };
+  }).filter(r => r.missing.length > 0);
+
+  if (rows.length === 0){ box.innerHTML = `<div class="empty-state" style="padding:24px;">All vessels have their required documents on file.</div>`; return; }
+
+  box.innerHTML = `<table><thead><tr><th>Vessel</th><th>Company</th><th>Missing Documents</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${escapeHtml(r.v.vessel)}</td><td>${escapeHtml(r.v.company)}</td><td>${r.missing.map(m => `<span class="badge badge-expired" style="margin-right:4px;">${escapeHtml(m)}</span>`).join('')}</td></tr>`).join('')}
+  </tbody></table>`;
+}
+
+function requiredDocTypesFor(vtype){
+  return STATE.docTypeRules.filter(r => r.vtype === vtype && (r.required === true || r.required === 'true')).map(r => r.docType);
+}
+
+/* ============================================================
+   DOCUMENTS TAB
+   ============================================================ */
+function renderDocuments(){
+  const c = document.getElementById('content');
+  const f = STATE.docsFilters;
+  const companies = [...new Set(STATE.companies.map(c => c.company))].sort();
+  const vessels = [...new Set(STATE.companies.filter(v => !f.company || v.company === f.company).map(v => v.vessel))].sort();
+
+  c.innerHTML = `
+    <div class="filters-bar">
+      <input type="text" class="search-input" id="docSearch" placeholder="Search vessel, number, type…" value="${escapeHtml(f.search)}">
+      <select id="fCompany"><option value="">All Companies</option>${companies.map(x=>`<option ${f.company===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="fVessel"><option value="">All Vessels</option>${vessels.map(x=>`<option ${f.vessel===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="fVtype"><option value="">All Vessel Types</option>${STATE.vTypes.map(x=>`<option ${f.vtype===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="fType"><option value="">All Document Types</option>${STATE.licTypes.map(x=>`<option ${f.type===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="fStatus"><option value="">All Statuses</option>
+        <option value="active" ${f.status==='active'?'selected':''}>Active</option>
+        <option value="expiring" ${f.status==='expiring'?'selected':''}>Expiring</option>
+        <option value="expired" ${f.status==='expired'?'selected':''}>Expired</option>
+        <option value="noexpiry" ${f.status==='noexpiry'?'selected':''}>No Expiry</option>
+      </select>
+      <input type="date" id="fDateFrom" value="${f.dateFrom}" title="Expiry from">
+      <input type="date" id="fDateTo" value="${f.dateTo}" title="Expiry to">
+      <button class="btn btn-ghost btn-sm" id="clearFilters">Clear</button>
+    </div>
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <span class="help-text" id="docCount"></span>
+      </div>
+      <div class="toolbar-left" id="bulkActions"></div>
+    </div>
+    <div class="table-wrap"><table id="docsTable"></table></div>
+  `;
+
+  ['fCompany','fVessel','fVtype','fType','fStatus','fDateFrom','fDateTo'].forEach(id => {
+    document.getElementById(id).addEventListener('change', (e) => {
+      const map = { fCompany:'company', fVessel:'vessel', fVtype:'vtype', fType:'type', fStatus:'status', fDateFrom:'dateFrom', fDateTo:'dateTo' };
+      f[map[id]] = e.target.value;
+      if (id === 'fCompany') f.vessel = '';
+      renderDocuments();
+    });
+  });
+  document.getElementById('docSearch').addEventListener('input', (e) => { f.search = e.target.value; renderDocumentsTable(); });
+  document.getElementById('clearFilters').addEventListener('click', () => {
+    STATE.docsFilters = { company:'', vessel:'', vtype:'', type:'', status:'', dateFrom:'', dateTo:'', search:'' };
+    renderDocuments();
+  });
+
+  renderDocumentsTable();
+}
+
+function filteredDocuments(){
+  const f = STATE.docsFilters;
+  let docs = STATE.documents.filter(d => {
+    if (f.company && d.company !== f.company) return false;
+    if (f.vessel && d.vessel !== f.vessel) return false;
+    if (f.vtype && d.vtype !== f.vtype) return false;
+    if (f.type && d.type !== f.type) return false;
+    if (f.status && docStatus(d) !== f.status) return false;
+    if ((f.dateFrom || f.dateTo)){
+      if (d.noExpiry === true || d.noExpiry === 'true' || !d.expiry) return false; // date range excludes no-expiry docs
+      if (f.dateFrom && d.expiry < f.dateFrom) return false;
+      if (f.dateTo && d.expiry > f.dateTo) return false;
+    }
+    if (f.search){
+      const s = f.search.toLowerCase();
+      const hay = [d.vessel,d.company,d.type,d.num,d.vtype].join(' ').toLowerCase();
+      if (!hay.includes(s)) return false;
+    }
+    return true;
+  });
+  const { col, dir } = STATE.docsSort;
+  docs.sort((a,b) => {
+    let av = a[col] || '', bv = b[col] || '';
+    if (col === 'status'){ av = docStatus(a); bv = docStatus(b); }
+    const cmp = String(av).localeCompare(String(bv), undefined, { numeric:true });
+    return dir === 'asc' ? cmp : -cmp;
+  });
+  return docs;
+}
+
+const DOC_COLS = [
+  { key:'vessel', label:'Vessel' }, { key:'company', label:'Company' }, { key:'vtype', label:'Vessel Type' },
+  { key:'type', label:'Document' }, { key:'num', label:'Number' }, { key:'issued', label:'Issued' },
+  { key:'expiry', label:'Expiry' }, { key:'status', label:'Status' }
+];
+
+function renderDocumentsTable(){
+  const table = document.getElementById('docsTable');
+  const docs = filteredDocuments();
+  document.getElementById('docCount').textContent = docs.length + ' document' + (docs.length===1?'':'s');
+
+  const sortArrow = (key) => STATE.docsSort.col === key ? (STATE.docsSort.dir === 'asc' ? '▲' : '▼') : '';
+
+  table.innerHTML = `<thead><tr>
+      ${isEditor() ? '<th style="width:30px;"><input type="checkbox" id="selectAllDocs"></th>' : ''}
+      ${DOC_COLS.map(c => `<th data-col="${c.key}">${c.label} <span class="sort-arrow">${sortArrow(c.key)}</span></th>`).join('')}
+    </tr></thead>
+    <tbody>${docs.map(d => {
+      const status = docStatus(d);
+      return `<tr data-id="${d.id}">
+        ${isEditor() ? `<td onclick="event.stopPropagation()"><input type="checkbox" class="doc-select" data-id="${d.id}" ${STATE.docsSelected.has(d.id)?'checked':''}></td>` : ''}
+        <td>${escapeHtml(d.vessel)}</td><td>${escapeHtml(d.company)}</td><td>${escapeHtml(d.vtype)}</td>
+        <td>${escapeHtml(d.type)}</td><td class="num-cell">${escapeHtml(d.num)}</td>
+        <td class="mono">${fmtDate(d.issued)}</td><td class="mono">${fmtDate(d.expiry)}</td>
+        <td><span class="badge badge-${status}">${statusLabel(status, d)}</span></td>
+      </tr>`;
+    }).join('') || emptyRow(DOC_COLS.length + (isEditor()?1:0))}</tbody>`;
+
+  table.querySelectorAll('th[data-col]').forEach(th => th.addEventListener('click', () => {
+    const key = th.dataset.col;
+    if (STATE.docsSort.col === key) STATE.docsSort.dir = STATE.docsSort.dir === 'asc' ? 'desc' : 'asc';
+    else STATE.docsSort = { col:key, dir:'asc' };
+    renderDocumentsTable();
+  }));
+  table.querySelectorAll('tbody tr[data-id]').forEach(r => r.addEventListener('click', () => openDocumentView(r.dataset.id)));
+  if (isEditor()){
+    table.querySelectorAll('.doc-select').forEach(cb => cb.addEventListener('change', (e) => {
+      if (e.target.checked) STATE.docsSelected.add(e.target.dataset.id); else STATE.docsSelected.delete(e.target.dataset.id);
+      renderBulkActions();
+    }));
+    const selectAll = document.getElementById('selectAllDocs');
+    if (selectAll) selectAll.addEventListener('change', (e) => {
+      docs.forEach(d => { if (e.target.checked) STATE.docsSelected.add(d.id); else STATE.docsSelected.delete(d.id); });
+      renderDocumentsTable();
+    });
+  }
+  renderBulkActions();
+}
+
+function renderBulkActions(){
+  const wrap = document.getElementById('bulkActions');
+  if (!wrap) return;
+  const n = STATE.docsSelected.size;
+  if (n === 0){ wrap.innerHTML = ''; return; }
+  wrap.innerHTML = `<span class="help-text">${n} selected</span>
+    <button class="btn btn-secondary btn-sm" id="bulkRemind">Send Reminders</button>
+    <button class="btn btn-secondary btn-sm" id="bulkExport">Export Selected</button>
+    <button class="btn btn-ghost btn-sm" id="bulkClear">Clear</button>`;
+  document.getElementById('bulkRemind').addEventListener('click', bulkSendReminders);
+  document.getElementById('bulkExport').addEventListener('click', () => exportDocumentsExcel(null, true));
+  document.getElementById('bulkClear').addEventListener('click', () => { STATE.docsSelected.clear(); renderDocumentsTable(); });
+}
+
+function bulkSendReminders(){
+  const docs = STATE.documents.filter(d => STATE.docsSelected.has(d.id));
+  let opened = 0;
+  docs.forEach(d => {
+    const companyRow = STATE.companies.find(c => c.company === d.company && c.vessel === d.vessel);
+    const email = companyRow ? companyRow.reminderEmails : '';
+    if (!email) return;
+    const subject = encodeURIComponent('Document Expiry Reminder: ' + d.type + ' — ' + d.vessel);
+    const body = encodeURIComponent(buildReminderBodyClient(d, 0));
+    window.open('mailto:' + email + '?subject=' + subject + '&body=' + body, '_blank');
+    opened++;
+  });
+  toast(opened + ' reminder email(s) opened for sending.', 'success');
+}
+
+/* ============================================================
+   DOCUMENT VIEW / EDIT MODAL
+   ============================================================ */
+function openDocumentView(id){
+  const d = STATE.documents.find(x => x.id === id);
+  if (!d) return;
+  const status = docStatus(d);
+  const overlay = openModal(`<div class="modal">
+    <div class="modal-head"><h3>${escapeHtml(d.type)}</h3><button class="modal-close" id="closeBtn">✕</button></div>
+    <div class="modal-body">
+      <div style="margin-bottom:16px;"><span class="badge badge-${status}">${statusLabel(status,d)}</span></div>
+      <div class="detail-list">
+        <div class="detail-item"><div class="dt-label">Vessel</div><div class="dt-value">${escapeHtml(d.vessel)}</div></div>
+        <div class="detail-item"><div class="dt-label">Company</div><div class="dt-value">${escapeHtml(d.company)}</div></div>
+        <div class="detail-item"><div class="dt-label">Vessel Type</div><div class="dt-value">${escapeHtml(d.vtype)}</div></div>
+        <div class="detail-item"><div class="dt-label">Document Number</div><div class="dt-value mono">${escapeHtml(d.num)||'—'}</div></div>
+        <div class="detail-item"><div class="dt-label">Issued</div><div class="dt-value mono">${fmtDate(d.issued)}</div></div>
+        <div class="detail-item"><div class="dt-label">Expiry</div><div class="dt-value mono">${d.noExpiry==='true'||d.noExpiry===true?'No expiry':fmtDate(d.expiry)}</div></div>
+        <div class="detail-item"><div class="dt-label">Last Modified</div><div class="dt-value mono">${d.lastModified ? new Date(d.lastModified).toLocaleString() : '—'}</div></div>
+        <div class="detail-item"><div class="dt-label">Modified By</div><div class="dt-value">${escapeHtml(d.modifiedBy)||'—'}</div></div>
+      </div>
+      ${d.link ? `<div style="margin-bottom:18px;"><a href="${escapeHtml(d.link)}" target="_blank" rel="noopener">Open document link →</a></div>` : ''}
+      <div class="section-title" style="margin-top:8px;">Version History</div>
+      <div id="historyBox"><div class="help-text">Loading…</div></div>
+    </div>
+    <div class="modal-foot">
+      ${isEditor() ? `<button class="btn btn-danger" id="deleteDocBtn">Delete</button><button class="btn btn-primary" id="editDocBtn">Edit</button>` : ''}
+      <button class="btn btn-secondary" id="closeBtn2">Close</button>
+    </div>
+  </div>`, { large:false });
+
+  overlay.querySelectorAll('#closeBtn,#closeBtn2').forEach(b => b.addEventListener('click', closeModal));
+  if (isEditor()){
+    overlay.querySelector('#editDocBtn').addEventListener('click', () => { closeModal(); openDocumentModal(d); });
+    overlay.querySelector('#deleteDocBtn').addEventListener('click', () => deleteDocumentConfirm(d));
+  }
+  loadHistoryInto(overlay.querySelector('#historyBox'), d.id);
+}
+
+async function loadHistoryInto(box, docId){
+  const cachedRows = []; // history not cached locally by default; fetch live
+  try {
+    const data = await apiCall('getHistory', { docId });
+    const hist = data.history || [];
+    if (hist.length === 0){ box.innerHTML = `<div class="help-text">No prior versions recorded.</div>`; return; }
+    box.innerHTML = hist.map(h => `<div class="history-item">
+      <div class="h-date">${h.savedAt ? new Date(h.savedAt).toLocaleString() : ''}</div>
+      <div>Number: <b>${escapeHtml(h.num)||'—'}</b> · Issued: ${fmtDate(h.issued)} · Expiry: ${h.noExpiry==='true'?'No expiry':fmtDate(h.expiry)}</div>
+    </div>`).join('');
+  } catch(e){
+    box.innerHTML = `<div class="help-text">History unavailable offline.</div>`;
+  }
+}
+
+function deleteDocumentConfirm(d){
+  if (!confirm('Delete "' + d.type + '" for ' + d.vessel + '? This cannot be undone.')) return;
+  STATE.documents = STATE.documents.filter(x => x.id !== d.id);
+  saveCache();
+  closeModal();
+  renderCurrentTab();
+  queueWrite('deleteDocument', { id: d.id });
+  toast('Document deleted.', 'success');
+}
+
+function openDocumentModal(doc){
+  const isNew = !doc;
+  const companies = [...new Set(STATE.companies.map(c => c.company))].sort();
+  const overlay = openModal(`<div class="modal">
+    <div class="modal-head"><h3>${isNew?'Add Document':'Edit Document'}</h3><button class="modal-close" id="closeBtn">✕</button></div>
+    <div class="modal-body">
+      <form id="docForm">
+        <div class="form-grid">
+          <div class="field"><label>Company</label>
+            <select id="fdCompany" required>${companies.map(c=>`<option ${doc&&doc.company===c?'selected':''}>${escapeHtml(c)}</option>`).join('')}</select>
+          </div>
+          <div class="field"><label>Vessel</label><select id="fdVessel" required></select></div>
+          <div class="field"><label>Vessel Type</label><input id="fdVtype" readonly></div>
+          <div class="field"><label>Document Type</label>
+            <select id="fdType" required>${STATE.licTypes.map(t=>`<option ${doc&&doc.type===t?'selected':''}>${escapeHtml(t)}</option>`).join('')}</select>
+          </div>
+          <div class="field"><label>Document Number</label><input id="fdNum" value="${doc?escapeHtml(doc.num):''}"></div>
+          <div class="field"><label>Issued Date</label><input type="date" id="fdIssued" value="${doc?doc.issued:''}"></div>
+          <div class="field"><label>Expiry Date</label><input type="date" id="fdExpiry" value="${doc?doc.expiry:''}"></div>
+          <div class="field" style="align-self:end;"><div class="checkbox-row"><input type="checkbox" id="fdNoExpiry" ${doc&&(doc.noExpiry===true||doc.noExpiry==='true')?'checked':''}><label style="margin:0;text-transform:none;font-weight:500;">No expiry date</label></div></div>
+          <div class="field span2"><label>Document Link (URL)</label><input id="fdLink" value="${doc?escapeHtml(doc.link):''}" placeholder="https://drive.google.com/…"></div>
+        </div>
+      </form>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" id="cancelBtn">Cancel</button>
+      <button class="btn btn-primary" id="saveDocBtn">${isNew?'Add Document':'Save Changes'}</button>
+    </div>
+  </div>`);
+
+  const vesselSelect = overlay.querySelector('#fdVessel');
+  const vtypeInput = overlay.querySelector('#fdVtype');
+  function refreshVessels(){
+    const company = overlay.querySelector('#fdCompany').value;
+    const vs = STATE.companies.filter(c => c.company === company);
+    vesselSelect.innerHTML = vs.map(v => `<option value="${escapeHtml(v.vessel)}" data-vtype="${escapeHtml(v.vtype)}" ${doc&&doc.vessel===v.vessel?'selected':''}>${escapeHtml(v.vessel)}</option>`).join('');
+    updateVtype();
+  }
+  function updateVtype(){
+    const opt = vesselSelect.selectedOptions[0];
+    vtypeInput.value = opt ? opt.dataset.vtype : '';
+  }
+  overlay.querySelector('#fdCompany').addEventListener('change', refreshVessels);
+  vesselSelect.addEventListener('change', updateVtype);
+  refreshVessels();
+
+  const noExpiryChk = overlay.querySelector('#fdNoExpiry');
+  const expiryInput = overlay.querySelector('#fdExpiry');
+  function toggleExpiry(){ expiryInput.disabled = noExpiryChk.checked; if (noExpiryChk.checked) expiryInput.value=''; }
+  noExpiryChk.addEventListener('change', toggleExpiry); toggleExpiry();
+
+  overlay.querySelector('#closeBtn').addEventListener('click', closeModal);
+  overlay.querySelector('#cancelBtn').addEventListener('click', closeModal);
+  const saveBtn = overlay.querySelector('#saveDocBtn');
+  saveBtn.addEventListener('click', () => {
+    if (STATE.isSaving) return;
+    const vessel = vesselSelect.value;
+    const type = overlay.querySelector('#fdType').value;
+    if (!vessel || !type){ toast('Vessel and document type are required.', 'error'); return; }
+    STATE.isSaving = true; btnLoad(saveBtn);
+
+    const record = {
+      id: doc ? doc.id : uid('DOC'),
+      company: overlay.querySelector('#fdCompany').value,
+      vessel: vessel,
+      vtype: vtypeInput.value,
+      type: type,
+      num: overlay.querySelector('#fdNum').value,
+      issued: overlay.querySelector('#fdIssued').value,
+      expiry: noExpiryChk.checked ? '' : expiryInput.value,
+      noExpiry: noExpiryChk.checked ? 'true' : 'false',
+      link: overlay.querySelector('#fdLink').value,
+      lastModified: new Date().toISOString(),
+      createdAt: doc ? doc.createdAt : new Date().toISOString(),
+      modifiedBy: STATE.auth.role
+    };
+
+    const idx = STATE.documents.findIndex(x => x.id === record.id);
+    if (idx > -1) STATE.documents[idx] = record; else STATE.documents.push(record);
+    saveCache();
+    closeModal();
+    renderCurrentTab();
+    toast(doc ? 'Document updated.' : 'Document added.', 'success');
+
+    queueWrite('saveDocument', record);
+    STATE.isSaving = false;
+  });
+}
+
+/* ============================================================
+   DOCUMENT TRACKER TAB
+   ============================================================ */
+function renderTracker(){
+  const c = document.getElementById('content');
+  if (STATE.companies.length === 0){
+    c.innerHTML = `<div class="empty-state"><div class="es-title">No vessels registered</div>Add companies and vessels first to see compliance tracking.</div>`;
+    return;
+  }
+  c.innerHTML = `<div id="trackerList"></div>`;
+  const box = document.getElementById('trackerList');
+  box.innerHTML = STATE.companies.map(v => {
+    const required = requiredDocTypesFor(v.vtype);
+    const docsForVessel = STATE.documents.filter(d => d.company === v.company && d.vessel === v.vessel);
+    const presentMap = {};
+    docsForVessel.forEach(d => { if (!presentMap[d.type]) presentMap[d.type] = d; });
+    const presentCount = required.filter(t => presentMap[t]).length;
+    const pct = required.length ? Math.round((presentCount / required.length) * 100) : 100;
+    const ringColor = pct >= 100 ? 'var(--teal)' : pct >= 60 ? 'var(--amber)' : 'var(--coral)';
+    const circumference = 2 * Math.PI * 26;
+    const offset = circumference * (1 - pct/100);
+
+    return `<div class="vessel-card">
+      <div class="vessel-card-head">
+        <div class="ring-wrap">
+          <svg width="64" height="64" viewBox="0 0 64 64">
+            <circle class="ring-bg" cx="32" cy="32" r="26"/>
+            <circle class="ring-fg" cx="32" cy="32" r="26" stroke="${ringColor}" stroke-dasharray="${circumference}" stroke-dashoffset="${offset}"/>
+          </svg>
+          <div class="ring-label">${pct}%</div>
+        </div>
+        <div>
+          <div class="vc-title">${escapeHtml(v.vessel)}</div>
+          <div class="vc-sub">${escapeHtml(v.company)} · ${escapeHtml(v.vtype)} · ${presentCount}/${required.length} required documents on file</div>
+        </div>
+      </div>
+      <div class="doc-chip-grid">
+        ${required.length === 0 ? `<div class="help-text">No required documents configured for this vessel type. Set them up in Settings.</div>` :
+          required.map(t => {
+            const present = presentMap[t];
+            return `<div class="doc-chip ${present?'present':'missing'}" data-vessel="${escapeHtml(v.vessel)}" data-company="${escapeHtml(v.company)}" data-vtype="${escapeHtml(v.vtype)}" data-type="${escapeHtml(t)}" ${present?`data-docid="${present.id}"`:''}>
+              <span style="display:flex;align-items:center;gap:8px;"><span class="chip-dot"></span>${escapeHtml(t)}</span>
+              <span>${present ? '✓' : (isEditor() ? '+ add' : '—')}</span>
+            </div>`;
+          }).join('')}
+      </div>
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('.doc-chip').forEach(chip => chip.addEventListener('click', () => {
+    if (chip.classList.contains('present')) openDocumentView(chip.dataset.docid);
+    else if (isEditor()){
+      openDocumentModal(null);
+      setTimeout(() => {
+        const companySel = document.getElementById('fdCompany');
+        const typeSel = document.getElementById('fdType');
+        if (companySel){ companySel.value = chip.dataset.company; companySel.dispatchEvent(new Event('change')); }
+        setTimeout(() => {
+          const vesselSel = document.getElementById('fdVessel');
+          if (vesselSel){ vesselSel.value = chip.dataset.vessel; vesselSel.dispatchEvent(new Event('change')); }
+          if (typeSel) typeSel.value = chip.dataset.type;
+        }, 0);
+      }, 0);
+    }
+  }));
+}
+
+/* ============================================================
+   COMPANIES TAB
+   ============================================================ */
+function renderCompanies(){
+  const c = document.getElementById('content');
+  const byCompany = {};
+  STATE.companies.forEach(row => {
+    if (!byCompany[row.company]) byCompany[row.company] = { info: row, vessels: [] };
+    byCompany[row.company].vessels.push(row);
+  });
+  const names = Object.keys(byCompany).sort();
+  if (names.length === 0){
+    c.innerHTML = `<div class="empty-state"><div class="es-title">No companies yet</div>${isEditor() ? 'Click "+ Add Company" to register your first company and vessel.' : 'Ask an editor to add companies.'}</div>`;
+    return;
+  }
+  c.innerHTML = names.map(name => {
+    const grp = byCompany[name];
+    const byType = {};
+    grp.vessels.forEach(v => { if (!byType[v.vtype]) byType[v.vtype] = []; byType[v.vtype].push(v); });
+    return `<div class="card" style="margin-bottom:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;">
+        <div>
+          <div style="font-weight:700;font-size:16px;">${escapeHtml(name)}</div>
+          <div class="help-text">${escapeHtml(grp.info.contactName||'')} ${grp.info.contactEmail?'· '+escapeHtml(grp.info.contactEmail):''}</div>
+          <div class="help-text">Reminder emails: ${escapeHtml(grp.info.reminderEmails||'—')}</div>
+        </div>
+        ${isEditor() ? `<div style="display:flex;gap:6px;">
+          <button class="btn btn-secondary btn-sm" data-edit-company="${escapeHtml(name)}">Edit Company</button>
+          <button class="btn btn-primary btn-sm" data-add-vessel="${escapeHtml(name)}">+ Vessel</button>
+        </div>` : ''}
+      </div>
+      <div style="margin-top:14px;">
+        ${Object.keys(byType).sort().map(t => `
+          <div style="margin-bottom:10px;">
+            <div class="help-text" style="text-transform:uppercase;font-weight:700;letter-spacing:.04em;margin-bottom:6px;">${escapeHtml(t)}</div>
+            <div class="tag-list">
+              ${byType[t].map(v => `<span class="tag-pill" data-vessel-id="${v.id}">${escapeHtml(v.vessel)} ${isEditor()?`<button data-edit-vessel="${v.id}" title="Edit">✎</button><button data-del-vessel="${v.id}" title="Delete">✕</button>`:''}</span>`).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>`;
+  }).join('');
+
+  c.querySelectorAll('[data-edit-company]').forEach(b => b.addEventListener('click', () => openCompanyModal(byCompany[b.dataset.editCompany].info)));
+  c.querySelectorAll('[data-add-vessel]').forEach(b => b.addEventListener('click', () => openVesselModal(null, b.dataset.addVessel)));
+  c.querySelectorAll('[data-edit-vessel]').forEach(b => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const row = STATE.companies.find(x => x.id === b.dataset.editVessel);
+    openVesselModal(row, row.company);
+  }));
+  c.querySelectorAll('[data-del-vessel]').forEach(b => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const row = STATE.companies.find(x => x.id === b.dataset.delVessel);
+    if (!confirm('Delete vessel "' + row.vessel + '"? Documents remain but will no longer be tracked for compliance.')) return;
+    STATE.companies = STATE.companies.filter(x => x.id !== row.id);
+    saveCache(); renderCompanies();
+    queueWrite('deleteVessel', { id: row.id });
+    toast('Vessel deleted.', 'success');
+  }));
+}
+
+function openCompanyModal(company){
+  const isNew = !company;
+  const overlay = openModal(`<div class="modal">
+    <div class="modal-head"><h3>${isNew?'Add Company':'Edit Company'}</h3><button class="modal-close" id="closeBtn">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field span2"><label>Company Name</label><input id="cName" value="${company?escapeHtml(company.company):''}" ${company?'':''} required></div>
+        <div class="field"><label>Contact Name</label><input id="cContact" value="${company?escapeHtml(company.contactName):''}"></div>
+        <div class="field"><label>Contact Email</label><input id="cEmail" value="${company?escapeHtml(company.contactEmail):''}"></div>
+        <div class="field span2"><label>Reminder Email Addresses</label><input id="cReminderEmails" value="${company?escapeHtml(company.reminderEmails):''}" placeholder="comma-separated">
+        <div class="help-text">Applies to all vessels currently under this company name.</div></div>
+        ${isNew ? `<div class="field"><label>First Vessel Name</label><input id="cVessel" required></div>
+        <div class="field"><label>Vessel Type</label><select id="cVtype">${STATE.vTypes.map(t=>`<option>${escapeHtml(t)}</option>`).join('')}</select></div>` : ''}
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" id="cancelBtn">Cancel</button>
+      <button class="btn btn-primary" id="saveCompanyBtn">${isNew?'Add Company':'Save Changes'}</button>
+    </div>
+  </div>`);
+  overlay.querySelector('#closeBtn').addEventListener('click', closeModal);
+  overlay.querySelector('#cancelBtn').addEventListener('click', closeModal);
+  overlay.querySelector('#saveCompanyBtn').addEventListener('click', () => {
+    const name = overlay.querySelector('#cName').value.trim();
+    if (!name){ toast('Company name is required.', 'error'); return; }
+    const contactName = overlay.querySelector('#cContact').value;
+    const contactEmail = overlay.querySelector('#cEmail').value;
+    const reminderEmails = overlay.querySelector('#cReminderEmails').value;
+
+    if (isNew){
+      const vessel = overlay.querySelector('#cVessel').value.trim();
+      if (!vessel){ toast('First vessel name is required.', 'error'); return; }
+      const record = { id: uid('CMP'), company:name, contactName, contactEmail, reminderEmails, vessel, vtype: overlay.querySelector('#cVtype').value };
+      STATE.companies.push(record);
+      queueWrite('saveCompany', record);
+    } else {
+      // update all rows for this company name (contact/email fields shared)
+      STATE.companies.filter(x => x.company === company.company).forEach(row => {
+        row.company = name; row.contactName = contactName; row.contactEmail = contactEmail; row.reminderEmails = reminderEmails;
+        queueWrite('saveCompany', row);
+      });
+    }
+    saveCache(); closeModal(); renderCompanies();
+    toast(isNew ? 'Company added.' : 'Company updated.', 'success');
+  });
+}
+
+function openVesselModal(vessel, companyName){
+  const isNew = !vessel;
+  const overlay = openModal(`<div class="modal">
+    <div class="modal-head"><h3>${isNew?'Add Vessel':'Edit Vessel'}</h3><button class="modal-close" id="closeBtn">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field span2"><label>Company</label><input value="${escapeHtml(companyName)}" disabled></div>
+        <div class="field"><label>Vessel Name</label><input id="vName" value="${vessel?escapeHtml(vessel.vessel):''}" required></div>
+        <div class="field"><label>Vessel Type</label><select id="vType">${STATE.vTypes.map(t=>`<option ${vessel&&vessel.vtype===t?'selected':''}>${escapeHtml(t)}</option>`).join('')}</select></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" id="cancelBtn">Cancel</button>
+      <button class="btn btn-primary" id="saveVesselBtn">${isNew?'Add Vessel':'Save Changes'}</button>
+    </div>
+  </div>`);
+  overlay.querySelector('#closeBtn').addEventListener('click', closeModal);
+  overlay.querySelector('#cancelBtn').addEventListener('click', closeModal);
+  overlay.querySelector('#saveVesselBtn').addEventListener('click', () => {
+    const name = overlay.querySelector('#vName').value.trim();
+    if (!name){ toast('Vessel name is required.', 'error'); return; }
+    const vtype = overlay.querySelector('#vType').value;
+    const base = vessel ? { ...vessel } : STATE.companies.find(x => x.company === companyName) || {};
+    const record = { id: vessel ? vessel.id : uid('CMP'), company: companyName, contactName: base.contactName||'', contactEmail: base.contactEmail||'', reminderEmails: base.reminderEmails||'', vessel: name, vtype };
+    const idx = STATE.companies.findIndex(x => x.id === record.id);
+    if (idx > -1) STATE.companies[idx] = record; else STATE.companies.push(record);
+    saveCache(); closeModal(); renderCompanies();
+    queueWrite('saveVessel', record);
+    toast(vessel ? 'Vessel updated.' : 'Vessel added.', 'success');
+  });
+}
+
+/* ============================================================
+   REMINDERS TAB
+   ============================================================ */
+function buildReminderBodyClient(doc, thresholdIdx){
+  const key = 'reminderTemplate' + (thresholdIdx + 1);
+  let tpl = STATE.settings[key] || defaultTemplateClient(thresholdIdx);
+  const dLeft = daysBetween(doc.expiry);
+  const map = { company:doc.company, vessel:doc.vessel, vtype:doc.vtype, docType:doc.type, docNumber:doc.num, expiryDate:fmtDate(doc.expiry), daysLeft:String(dLeft), link:doc.link||'' };
+  Object.keys(map).forEach(k => { tpl = tpl.split('{{'+k+'}}').join(map[k]); });
+  return tpl.replace(/<[^>]+>/g, '');
+}
+function defaultTemplateClient(idx){
+  return idx === 3
+    ? 'The document {{docType}} ({{docNumber}}) for vessel {{vessel}} ({{company}}) has EXPIRED as of {{expiryDate}}.'
+    : 'The document {{docType}} ({{docNumber}}) for vessel {{vessel}} ({{company}}) expires on {{expiryDate}} ({{daysLeft}} days remaining).';
+}
+
+function renderReminders(){
+  const c = document.getElementById('content');
+  const thresholds = (STATE.settings.reminderDays || CONFIG.REMINDER_DEFAULT_DAYS.join(',')).split(',').map(n=>parseInt(n,10));
+  const mode = STATE.settings.reminderMode || 'manual';
+
+  const docs = STATE.documents.filter(d => d.noExpiry !== 'true' && d.noExpiry !== true && d.expiry).map(d => ({ ...d, daysLeft: daysBetween(d.expiry) })).filter(d => d.daysLeft !== null && d.daysLeft <= Math.max(...thresholds));
+  docs.sort((a,b) => a.daysLeft - b.daysLeft);
+
+  c.innerHTML = `
+    <div class="card" style="margin-bottom:20px;">
+      <div class="toolbar" style="margin-bottom:0;">
+        <div><b>Sending mode:</b> ${mode === 'auto' ? '<span class="badge badge-active">Automatic</span>' : '<span class="badge badge-noexpiry">Manual</span>'}</div>
+        ${isEditor() ? `<button class="btn btn-secondary btn-sm" id="toggleModeBtn">Switch to ${mode==='auto'?'Manual':'Automatic'}</button>` : ''}
+      </div>
+      <div class="help-text" style="margin-top:8px;">Thresholds: ${thresholds.map(t=>t+'d').join(', ')} before expiry. The last threshold also re-fires after the expiry date passes. Weekly digest: ${STATE.settings.weeklyDigestEnabled==='true'?'on, sent Mondays':'off'}.</div>
+    </div>
+    <div class="section-title">Needs Attention (${docs.length})</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Vessel</th><th>Company</th><th>Document</th><th>Expiry</th><th>Days Left</th><th>Reminder Email</th><th></th></tr></thead>
+      <tbody>${docs.map(d => {
+        const companyRow = STATE.companies.find(c => c.company === d.company && c.vessel === d.vessel);
+        const email = companyRow ? companyRow.reminderEmails : '';
+        return `<tr>
+          <td>${escapeHtml(d.vessel)}</td><td>${escapeHtml(d.company)}</td><td>${escapeHtml(d.type)}</td>
+          <td class="mono">${fmtDate(d.expiry)}</td>
+          <td class="days-cell" style="color:${d.daysLeft<0?'var(--coral)':d.daysLeft<=30?'var(--amber)':'inherit'}">${d.daysLeft<0?Math.abs(d.daysLeft)+'d overdue':d.daysLeft+'d'}</td>
+          <td style="font-size:12.5px;">${escapeHtml(email)||'<span class="help-text">not set</span>'}</td>
+          <td>${email ? `<button class="btn btn-secondary btn-sm" data-send="${d.id}" data-email="${escapeHtml(email)}">Send</button>` : ''}</td>
+        </tr>`;
+      }).join('') || emptyRow(7)}</tbody>
+    </table></div>
+
+    <div class="section-title">Email Templates</div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;">
+      ${[0,1,2,3].map(i => `
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:8px;">Reminder ${i+1} — ${thresholds[i]!==undefined?thresholds[i]+' days':'—'}${i===3?' (and after expiry)':''}</div>
+          <textarea id="tpl${i}" rows="4" style="width:100%;padding:9px;border:1.5px solid var(--line);border-radius:6px;font-size:12.5px;font-family:var(--font-mono);" ${isEditor()?'':'disabled'}>${escapeHtml(STATE.settings['reminderTemplate'+(i+1)] || defaultTemplateClient(i))}</textarea>
+          <div class="help-text">Placeholders: {{company}} {{vessel}} {{vtype}} {{docType}} {{docNumber}} {{expiryDate}} {{daysLeft}} {{link}}</div>
+          ${isEditor() ? `<button class="btn btn-secondary btn-sm" style="margin-top:8px;" data-savetpl="${i}">Save Template</button>` : ''}
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  c.querySelectorAll('[data-send]').forEach(b => b.addEventListener('click', () => {
+    const d = STATE.documents.find(x => x.id === b.dataset.send);
+    const idx = thresholds.findIndex(t => t === d.daysLeft);
+    const subject = encodeURIComponent('Document Expiry Reminder: ' + d.type + ' — ' + d.vessel);
+    const body = encodeURIComponent(buildReminderBodyClient(d, idx > -1 ? idx : 0));
+    window.open('mailto:' + b.dataset.email + '?subject=' + subject + '&body=' + body, '_blank');
+  }));
+
+  if (isEditor()){
+    const toggleBtn = document.getElementById('toggleModeBtn');
+    if (toggleBtn) toggleBtn.addEventListener('click', () => {
+      const newMode = mode === 'auto' ? 'manual' : 'auto';
+      STATE.settings.reminderMode = newMode; saveCache(); renderReminders();
+      queueWrite('saveSetting', { key:'reminderMode', value:newMode });
+      toast('Reminder mode set to ' + newMode + '.', 'success');
+    });
+    c.querySelectorAll('[data-savetpl]').forEach(b => b.addEventListener('click', () => {
+      const i = b.dataset.savetpl;
+      const key = 'reminderTemplate' + (parseInt(i,10)+1);
+      const value = document.getElementById('tpl'+i).value;
+      STATE.settings[key] = value; saveCache();
+      queueWrite('saveSetting', { key, value });
+      toast('Template saved.', 'success');
+    }));
+  }
+}
+
+/* ============================================================
+   EXPORTS
+   ============================================================ */
+function exportDocumentsExcel(evt, selectedOnly){
+  const docs = selectedOnly ? STATE.documents.filter(d => STATE.docsSelected.has(d.id)) : filteredDocuments();
+  const rows = docs.map(d => ({
+    Vessel:d.vessel, Company:d.company, 'Vessel Type':d.vtype, 'Document Type':d.type, Number:d.num,
+    Issued:d.issued, Expiry: (d.noExpiry==='true'||d.noExpiry===true) ? 'No expiry' : d.expiry, Status: statusLabel(docStatus(d), d)
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Documents');
+  XLSX.writeFile(wb, 'document-register.xlsx');
+}
+
+function exportDocumentsPdf(){
+  const docs = filteredDocuments();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation:'landscape' });
+  doc.setFontSize(14); doc.text('Document Register', 14, 16);
+  doc.autoTable({
+    startY: 22,
+    head: [['Vessel','Company','Vessel Type','Document','Number','Issued','Expiry','Status']],
+    body: docs.map(d => [d.vessel,d.company,d.vtype,d.type,d.num,fmtDate(d.issued),(d.noExpiry==='true'||d.noExpiry===true)?'No expiry':fmtDate(d.expiry),statusLabel(docStatus(d),d)]),
+    styles:{ fontSize:8 }
+  });
+  doc.save('document-register.pdf');
+}
+
+function exportComplianceExcel(){
+  const rows = [];
+  STATE.companies.forEach(v => {
+    const required = requiredDocTypesFor(v.vtype);
+    const present = new Set(STATE.documents.filter(d => d.company === v.company && d.vessel === v.vessel).map(d => d.type));
+    required.forEach(t => rows.push({ Company:v.company, Vessel:v.vessel, 'Vessel Type':v.vtype, 'Required Document':t, Present: present.has(t) ? 'Yes' : 'No' }));
+  });
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Compliance');
+  XLSX.writeFile(wb, 'compliance-report.xlsx');
+}
+
+/* ============================================================
+   SETTINGS TAB
+   ============================================================ */
+let settingsSubTab = 'types';
+
+function renderSettings(){
+  const c = document.getElementById('content');
+  if (!isEditor()){
+    c.innerHTML = `<div class="empty-state"><div class="es-title">Editor access required</div>Settings are only available to Editor accounts.</div>`;
+    return;
+  }
+  c.innerHTML = `
+    <div class="settings-nav">
+      ${[['types','Document & Vessel Types'],['matrix','Required Documents'],['security','Passwords & Session'],['data','Import / Export'],['activity','Activity Log']].map(([id,label]) =>
+        `<button data-sub="${id}" class="${settingsSubTab===id?'active':''}">${label}</button>`).join('')}
+    </div>
+    <div id="settingsBody"></div>
+  `;
+  c.querySelectorAll('[data-sub]').forEach(b => b.addEventListener('click', () => { settingsSubTab = b.dataset.sub; renderSettings(); }));
+  const body = document.getElementById('settingsBody');
+  if (settingsSubTab === 'types') renderSettingsTypes(body);
+  else if (settingsSubTab === 'matrix') renderSettingsMatrix(body);
+  else if (settingsSubTab === 'security') renderSettingsSecurity(body);
+  else if (settingsSubTab === 'data') renderSettingsData(body);
+  else if (settingsSubTab === 'activity') renderSettingsActivity(body);
+}
+
+function renderSettingsTypes(body){
+  body.innerHTML = `
+    <div class="grid" style="grid-template-columns:1fr 1fr;">
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:10px;">Document Types</div>
+        <div class="tag-list" id="licTagList" style="margin-bottom:12px;"></div>
+        <div style="display:flex;gap:8px;"><input id="newLicType" placeholder="New document type…" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:6px;"><button class="btn btn-secondary btn-sm" id="addLicType">Add</button></div>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:10px;">Vessel Types</div>
+        <div class="tag-list" id="vtypeTagList" style="margin-bottom:12px;"></div>
+        <div style="display:flex;gap:8px;"><input id="newVType" placeholder="New vessel type…" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:6px;"><button class="btn btn-secondary btn-sm" id="addVType">Add</button></div>
+      </div>
+    </div>
+  `;
+  function renderTags(){
+    document.getElementById('licTagList').innerHTML = STATE.licTypes.map(t => `<span class="tag-pill">${escapeHtml(t)}<button data-remove-lic="${escapeHtml(t)}">✕</button></span>`).join('') || '<span class="help-text">None yet.</span>';
+    document.getElementById('vtypeTagList').innerHTML = STATE.vTypes.map(t => `<span class="tag-pill">${escapeHtml(t)}<button data-remove-vtype="${escapeHtml(t)}">✕</button></span>`).join('') || '<span class="help-text">None yet.</span>';
+    document.querySelectorAll('[data-remove-lic]').forEach(b => b.addEventListener('click', () => { STATE.licTypes = STATE.licTypes.filter(x=>x!==b.dataset.removeLic); commitLists(); renderTags(); }));
+    document.querySelectorAll('[data-remove-vtype]').forEach(b => b.addEventListener('click', () => { STATE.vTypes = STATE.vTypes.filter(x=>x!==b.dataset.removeVtype); commitLists(); renderTags(); }));
+  }
+  function commitLists(){
+    saveCache();
+    queueWrite('saveLicTypes', { items: JSON.stringify(STATE.licTypes) });
+    queueWrite('saveVTypes', { items: JSON.stringify(STATE.vTypes) });
+  }
+  document.getElementById('addLicType').addEventListener('click', () => {
+    const v = document.getElementById('newLicType').value.trim();
+    if (!v || STATE.licTypes.includes(v)) return;
+    STATE.licTypes.push(v); document.getElementById('newLicType').value=''; commitLists(); renderTags();
+  });
+  document.getElementById('addVType').addEventListener('click', () => {
+    const v = document.getElementById('newVType').value.trim();
+    if (!v || STATE.vTypes.includes(v)) return;
+    STATE.vTypes.push(v); document.getElementById('newVType').value=''; commitLists(); renderTags();
+  });
+  renderTags();
+}
+
+function renderSettingsMatrix(body){
+  body.innerHTML = `<div class="card">
+    <div style="font-weight:700;margin-bottom:4px;">Required Documents per Vessel Type</div>
+    <div class="help-text" style="margin-bottom:14px;">Check the documents required for each vessel type. This drives the Doc Tracker and Dashboard missing-document summary.</div>
+    <div class="table-wrap"><table class="matrix-table">
+      <thead><tr><th>Document Type</th>${STATE.vTypes.map(v=>`<th>${escapeHtml(v)}</th>`).join('')}</tr></thead>
+      <tbody>${STATE.licTypes.map(t => `<tr><td>${escapeHtml(t)}</td>${STATE.vTypes.map(v => {
+        const rule = STATE.docTypeRules.find(r => r.vtype===v && r.docType===t);
+        const checked = rule && (rule.required===true||rule.required==='true');
+        return `<td><input type="checkbox" data-vtype="${escapeHtml(v)}" data-doctype="${escapeHtml(t)}" ${checked?'checked':''}></td>`;
+      }).join('')}</tr>`).join('') || `<tr><td colspan="${STATE.vTypes.length+1}" style="text-align:center;color:var(--ink-soft);">Add document types first.</td></tr>`}</tbody>
+    </table></div>
+    <button class="btn btn-primary btn-sm" id="saveMatrixBtn" style="margin-top:14px;">Save Matrix</button>
+  </div>`;
+  document.getElementById('saveMatrixBtn').addEventListener('click', (e) => {
+    const checks = body.querySelectorAll('input[type=checkbox]');
+    const rules = [];
+    checks.forEach(cb => rules.push({ vtype:cb.dataset.vtype, docType:cb.dataset.doctype, required: cb.checked }));
+    STATE.docTypeRules = rules; saveCache();
+    btnLoad(e.target);
+    queueWrite('saveDocTypeRules', { rules: JSON.stringify(rules) });
+    setTimeout(() => { btnReset(e.target); toast('Required-document matrix saved.', 'success'); }, 300);
+  });
+}
+
+function renderSettingsSecurity(body){
+  const editorHas = STATE.users.find(u => u.role==='editor' && u.hasPassword);
+  const viewerHas = STATE.users.find(u => u.role==='viewer' && u.hasPassword);
+  body.innerHTML = `
+    <div class="grid" style="grid-template-columns:1fr 1fr;">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div style="font-weight:700;">Editor Password</div>
+          ${editorHas ? `<span class="password-indicator"><span class="dot"></span>Set</span>` : ''}
+        </div>
+        <div class="field"><label>New Password</label><input type="password" id="editorPw"></div>
+        <div class="field"><label>Confirm</label><input type="password" id="editorPwConfirm"></div>
+        <button class="btn btn-primary btn-sm" id="saveEditorPw">Update Editor Password</button>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div style="font-weight:700;">Viewer Password</div>
+          ${viewerHas ? `<span class="password-indicator"><span class="dot"></span>Set</span>` : ''}
+        </div>
+        <div class="field"><label>New Password</label><input type="password" id="viewerPw"></div>
+        <div class="field"><label>Confirm</label><input type="password" id="viewerPwConfirm"></div>
+        <button class="btn btn-primary btn-sm" id="saveViewerPw">Update Viewer Password</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px;max-width:340px;">
+      <div style="font-weight:700;margin-bottom:10px;">Session Timeout</div>
+      <div class="field"><label>Idle minutes before auto-lock</label><input type="number" min="5" id="sessionTimeout" value="${STATE.settings.sessionTimeoutMinutes||30}"></div>
+      <button class="btn btn-secondary btn-sm" id="saveTimeout">Save</button>
+    </div>
+  `;
+  async function setPw(role, pwId, confirmId, btnLabel){
+    const pw = document.getElementById(pwId).value;
+    const confirm = document.getElementById(confirmId).value;
+    if (pw.length < 6){ toast('Password must be at least 6 characters.', 'error'); return; }
+    if (pw !== confirm){ toast('Passwords do not match.', 'error'); return; }
+    const hash = await sha256Hex(pw);
+    try {
+      await apiCall('setPassword', { targetRole: role, newHash: hash });
+      toast(role.charAt(0).toUpperCase()+role.slice(1) + ' password updated.', 'success');
+      syncFromServer(true);
+    } catch(e){ toast('Could not update password: ' + e.message, 'error'); }
+  }
+  document.getElementById('saveEditorPw').addEventListener('click', () => setPw('editor','editorPw','editorPwConfirm'));
+  document.getElementById('saveViewerPw').addEventListener('click', () => setPw('viewer','viewerPw','viewerPwConfirm'));
+  document.getElementById('saveTimeout').addEventListener('click', () => {
+    const v = document.getElementById('sessionTimeout').value;
+    STATE.settings.sessionTimeoutMinutes = v; saveCache(); resetIdleTimer();
+    queueWrite('saveSetting', { key:'sessionTimeoutMinutes', value: v });
+    toast('Session timeout saved.', 'success');
+  });
+}
+
+function renderSettingsData(body){
+  body.innerHTML = `
+    <div class="grid" style="grid-template-columns:1fr 1fr;">
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">Organization Name</div>
+        <div class="field"><input id="orgNameInput" value="${escapeHtml(STATE.settings.orgName||'')}"></div>
+        <button class="btn btn-secondary btn-sm" id="saveOrgName">Save</button>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">Export Settings</div>
+        <div class="help-text" style="margin-bottom:10px;">Download document types, vessel types, required-document matrix and settings as JSON.</div>
+        <button class="btn btn-secondary btn-sm" id="exportSettingsBtn">Export JSON</button>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">Import Settings</div>
+        <div class="help-text" style="margin-bottom:10px;">Upload a previously exported settings JSON file.</div>
+        <input type="file" id="importSettingsFile" accept="application/json">
+      </div>
+    </div>
+  `;
+  document.getElementById('saveOrgName').addEventListener('click', () => {
+    const v = document.getElementById('orgNameInput').value;
+    STATE.settings.orgName = v; saveCache();
+    queueWrite('saveSetting', { key:'orgName', value:v });
+    document.getElementById('sidebarOrg').textContent = v || 'Organization';
+    toast('Organization name saved.', 'success');
+  });
+  document.getElementById('exportSettingsBtn').addEventListener('click', () => {
+    const payload = { licTypes: STATE.licTypes, vTypes: STATE.vTypes, docTypeRules: STATE.docTypeRules, settings: STATE.settings };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'compliance-settings.json'; a.click();
+  });
+  document.getElementById('importSettingsFile').addEventListener('change', (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const obj = JSON.parse(reader.result);
+        if (obj.licTypes) STATE.licTypes = obj.licTypes;
+        if (obj.vTypes) STATE.vTypes = obj.vTypes;
+        if (obj.docTypeRules) STATE.docTypeRules = obj.docTypeRules;
+        if (obj.settings) STATE.settings = { ...STATE.settings, ...obj.settings };
+        saveCache();
+        await apiCall('importSettings', { json: JSON.stringify(obj) });
+        toast('Settings imported.', 'success');
+        renderSettings();
+      } catch(err){ toast('Invalid settings file.', 'error'); }
+    };
+    reader.readAsText(file);
+  });
+}
+
+function renderSettingsActivity(body){
+  body.innerHTML = `<div class="card">
+    <div style="font-weight:700;margin-bottom:6px;">Recent Activity</div>
+    ${STATE.changelog.length === 0 ? '<div class="help-text">No activity recorded yet.</div>' :
+      STATE.changelog.slice(0,80).map(item => `<div class="changelog-item">
+        <div class="cl-time">${item.timestamp ? new Date(item.timestamp).toLocaleString() : ''}</div>
+        <div><b>${escapeHtml(item.user)}</b> · ${escapeHtml(item.action)} — ${escapeHtml(item.detail)}</div>
+      </div>`).join('')}
+  </div>`;
+}
+
+</script>
+</body>
+</html>
