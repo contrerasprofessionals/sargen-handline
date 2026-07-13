@@ -473,7 +473,9 @@ const STATE = {
   docsFilters: { company:'', vessel:'', vtype:'', type:'', status:'', dateFrom:'', dateTo:'', search:'' },
   docsSort: { col: 'expiry', dir: 'asc' },
   docsSelected: new Set(),
+  trackerFilters: { company:'', vtype:'', docType:'', status:'' },
   idleTimer: null,
+  modalDirty: false,
 };
 
 /* ============================================================
@@ -769,6 +771,11 @@ function resetIdleTimer(){
    ============================================================ */
 async function syncFromServer(silent){
   if (!STATE.online) return;
+  // Throttle background (silent) syncs so they don't interrupt active editing every few seconds.
+  const now = Date.now();
+  if (silent && STATE.lastSyncAt && (now - STATE.lastSyncAt) < 20000) return;
+  STATE.lastSyncAt = now;
+
   STATE.syncing = true; updateSyncIndicator();
   try {
     const data = await apiCall('getAll', {});
@@ -782,7 +789,13 @@ async function syncFromServer(silent){
     STATE.users = data.users || [];
     saveCache();
     resetIdleTimer();
-    renderCurrentTab();
+    // If the person is actively typing/selecting somewhere (a text field, a modal form),
+    // skip the full re-render so a background sync doesn't wipe out unsaved input —
+    // the fresh data is still in STATE and will show up on the next natural render.
+    const activeTag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+    const isTyping = ['input', 'textarea', 'select'].includes(activeTag);
+    const modalOpen = !!document.getElementById('activeModalOverlay');
+    if (!isTyping && !modalOpen) renderCurrentTab();
     if (!silent) {} // no-op, silent handled by caller
   } catch(err){
     if (!silent) toast('Could not reach the server — showing cached data.', 'warning');
@@ -867,7 +880,8 @@ function wireGlobalShortcuts(){
    MODAL HELPERS
    ============================================================ */
 function openModal(html, opts){
-  closeModal();
+  closeModal(true);
+  STATE.modalDirty = false;
   const overlay = el(`<div class="modal-overlay" id="activeModalOverlay"></div>`);
   const modal = el(html);
   if (opts && opts.large) modal.classList.add('modal-lg');
@@ -876,9 +890,21 @@ function openModal(html, opts){
   document.getElementById('modalRoot').appendChild(overlay);
   return overlay;
 }
-function closeModal(){
+function closeModal(force){
   const overlay = document.getElementById('activeModalOverlay');
-  if (overlay) overlay.remove();
+  if (!overlay) return;
+  if (!force && STATE.modalDirty){
+    if (!confirm('You have unsaved changes. Close without saving?')) return;
+  }
+  STATE.modalDirty = false;
+  overlay.remove();
+}
+/** Attach change/input listeners to every form field in a modal so closeModal() knows to warn before discarding. */
+function trackModalDirty(overlay){
+  overlay.querySelectorAll('input, select, textarea').forEach(field => {
+    field.addEventListener('input', () => { STATE.modalDirty = true; });
+    field.addEventListener('change', () => { STATE.modalDirty = true; });
+  });
 }
 </script>
 <script>
@@ -1102,17 +1128,20 @@ function renderDocumentsTable(){
   table.innerHTML = `<thead><tr>
       ${isEditor() ? '<th style="width:30px;"><input type="checkbox" id="selectAllDocs"></th>' : ''}
       ${DOC_COLS.map(c => `<th data-col="${c.key}">${c.label} <span class="sort-arrow">${sortArrow(c.key)}</span></th>`).join('')}
+      <th style="cursor:default;">Link</th>
     </tr></thead>
     <tbody>${docs.map(d => {
       const status = docStatus(d);
-      return `<tr data-id="${d.id}">
+      const tooltip = d.lastModified ? 'Last modified ' + new Date(d.lastModified).toLocaleString() + (d.modifiedBy ? ' by ' + d.modifiedBy : '') : '';
+      return `<tr data-id="${d.id}" title="${escapeHtml(tooltip)}">
         ${isEditor() ? `<td onclick="event.stopPropagation()"><input type="checkbox" class="doc-select" data-id="${d.id}" ${STATE.docsSelected.has(d.id)?'checked':''}></td>` : ''}
         <td>${escapeHtml(d.vessel)}</td><td>${escapeHtml(d.company)}</td><td>${escapeHtml(d.vtype)}</td>
         <td>${escapeHtml(d.type)}</td><td class="num-cell">${escapeHtml(d.num)}</td>
         <td class="mono">${fmtDate(d.issued)}</td><td class="mono">${fmtDate(d.expiry)}</td>
         <td><span class="badge badge-${status}">${statusLabel(status, d)}</span></td>
+        <td onclick="event.stopPropagation()">${d.link ? `<a href="${escapeHtml(d.link)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="padding:4px 10px;">View ↗</a>` : '<span class="help-text">—</span>'}</td>
       </tr>`;
-    }).join('') || emptyRow(DOC_COLS.length + (isEditor()?1:0))}</tbody>`;
+    }).join('') || emptyRow(DOC_COLS.length + (isEditor()?2:1))}</tbody>`;
 
   table.querySelectorAll('th[data-col]').forEach(th => th.addEventListener('click', () => {
     const key = th.dataset.col;
@@ -1195,7 +1224,7 @@ function openDocumentView(id){
     </div>
   </div>`, { large:false });
 
-  overlay.querySelectorAll('#closeBtn,#closeBtn2').forEach(b => b.addEventListener('click', closeModal));
+  overlay.querySelectorAll('#closeBtn,#closeBtn2').forEach(b => b.addEventListener('click', () => closeModal()));
   if (isEditor()){
     overlay.querySelector('#editDocBtn').addEventListener('click', () => { closeModal(); openDocumentModal(d); });
     overlay.querySelector('#deleteDocBtn').addEventListener('click', () => deleteDocumentConfirm(d));
@@ -1204,7 +1233,6 @@ function openDocumentView(id){
 }
 
 async function loadHistoryInto(box, docId){
-  const cachedRows = []; // history not cached locally by default; fetch live
   try {
     const data = await apiCall('getHistory', { docId });
     const hist = data.history || [];
@@ -1279,8 +1307,9 @@ function openDocumentModal(doc){
   function toggleExpiry(){ expiryInput.disabled = noExpiryChk.checked; if (noExpiryChk.checked) expiryInput.value=''; }
   noExpiryChk.addEventListener('change', toggleExpiry); toggleExpiry();
 
-  overlay.querySelector('#closeBtn').addEventListener('click', closeModal);
-  overlay.querySelector('#cancelBtn').addEventListener('click', closeModal);
+  trackModalDirty(overlay);
+  overlay.querySelector('#closeBtn').addEventListener('click', () => closeModal());
+  overlay.querySelector('#cancelBtn').addEventListener('click', () => closeModal());
   const saveBtn = overlay.querySelector('#saveDocBtn');
   saveBtn.addEventListener('click', () => {
     if (STATE.isSaving) return;
@@ -1308,7 +1337,7 @@ function openDocumentModal(doc){
     const idx = STATE.documents.findIndex(x => x.id === record.id);
     if (idx > -1) STATE.documents[idx] = record; else STATE.documents.push(record);
     saveCache();
-    closeModal();
+    closeModal(true);
     renderCurrentTab();
     toast(doc ? 'Document updated.' : 'Document added.', 'success');
 
@@ -1326,15 +1355,59 @@ function renderTracker(){
     c.innerHTML = `<div class="empty-state"><div class="es-title">No vessels registered</div>Add companies and vessels first to see compliance tracking.</div>`;
     return;
   }
-  c.innerHTML = `<div id="trackerList"></div>`;
+  const f = STATE.trackerFilters;
+  const companies = [...new Set(STATE.companies.map(c => c.company))].sort();
+
+  c.innerHTML = `
+    <div class="filters-bar">
+      <select id="tfCompany"><option value="">All Companies</option>${companies.map(x=>`<option ${f.company===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="tfVtype"><option value="">All Vessel Types</option>${STATE.vTypes.map(x=>`<option ${f.vtype===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="tfDocType"><option value="">All Document Types</option>${STATE.licTypes.map(x=>`<option ${f.docType===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="tfStatus">
+        <option value="">All Vessels</option>
+        <option value="compliant" ${f.status==='compliant'?'selected':''}>Fully Compliant</option>
+        <option value="missing" ${f.status==='missing'?'selected':''}>Missing Documents</option>
+      </select>
+      <button class="btn btn-ghost btn-sm" id="tfClear">Clear</button>
+    </div>
+    <div id="trackerList"></div>
+  `;
+  ['tfCompany','tfVtype','tfDocType','tfStatus'].forEach(id => {
+    document.getElementById(id).addEventListener('change', (e) => {
+      const map = { tfCompany:'company', tfVtype:'vtype', tfDocType:'docType', tfStatus:'status' };
+      f[map[id]] = e.target.value;
+      renderTracker();
+    });
+  });
+  document.getElementById('tfClear').addEventListener('click', () => { STATE.trackerFilters = { company:'', vtype:'', docType:'', status:'' }; renderTracker(); });
+
   const box = document.getElementById('trackerList');
-  box.innerHTML = STATE.companies.map(v => {
-    const required = requiredDocTypesFor(v.vtype);
+  let vessels = STATE.companies.slice();
+  if (f.company) vessels = vessels.filter(v => v.company === f.company);
+  if (f.vtype) vessels = vessels.filter(v => v.vtype === f.vtype);
+
+  const rendered = vessels.map(v => {
+    const requiredAll = requiredDocTypesFor(v.vtype);
+    const required = f.docType ? requiredAll.filter(t => t === f.docType) : requiredAll;
     const docsForVessel = STATE.documents.filter(d => d.company === v.company && d.vessel === v.vessel);
     const presentMap = {};
     docsForVessel.forEach(d => { if (!presentMap[d.type]) presentMap[d.type] = d; });
-    const presentCount = required.filter(t => presentMap[t]).length;
-    const pct = required.length ? Math.round((presentCount / required.length) * 100) : 100;
+    const presentCountAll = requiredAll.filter(t => presentMap[t]).length;
+    const pct = requiredAll.length ? Math.round((presentCountAll / requiredAll.length) * 100) : 100;
+    return { v, required, requiredAll, presentMap, presentCountAll, pct };
+  }).filter(r => {
+    if (f.status === 'compliant') return r.pct >= 100;
+    if (f.status === 'missing') return r.pct < 100;
+    if (f.docType) return r.requiredAll.includes(f.docType); // only show vessels where that doc type is actually required
+    return true;
+  });
+
+  if (rendered.length === 0){
+    box.innerHTML = `<div class="empty-state"><div class="es-title">No vessels match these filters</div>Try clearing a filter.</div>`;
+    return;
+  }
+
+  box.innerHTML = rendered.map(({ v, required, requiredAll, presentMap, presentCountAll, pct }) => {
     const ringColor = pct >= 100 ? 'var(--teal)' : pct >= 60 ? 'var(--amber)' : 'var(--coral)';
     const circumference = 2 * Math.PI * 26;
     const offset = circumference * (1 - pct/100);
@@ -1350,11 +1423,11 @@ function renderTracker(){
         </div>
         <div>
           <div class="vc-title">${escapeHtml(v.vessel)}</div>
-          <div class="vc-sub">${escapeHtml(v.company)} · ${escapeHtml(v.vtype)} · ${presentCount}/${required.length} required documents on file</div>
+          <div class="vc-sub">${escapeHtml(v.company)} · ${escapeHtml(v.vtype)} · ${presentCountAll}/${requiredAll.length} required documents on file</div>
         </div>
       </div>
       <div class="doc-chip-grid">
-        ${required.length === 0 ? `<div class="help-text">No required documents configured for this vessel type. Set them up in Settings.</div>` :
+        ${required.length === 0 ? `<div class="help-text">${requiredAll.length===0 ? 'No required documents configured for this vessel type. Set them up in Settings.' : 'No required documents match the current filter.'}</div>` :
           required.map(t => {
             const present = presentMap[t];
             return `<div class="doc-chip ${present?'present':'missing'}" data-vessel="${escapeHtml(v.vessel)}" data-company="${escapeHtml(v.company)}" data-vtype="${escapeHtml(v.vtype)}" data-type="${escapeHtml(t)}" ${present?`data-docid="${present.id}"`:''}>
@@ -1466,8 +1539,9 @@ function openCompanyModal(company){
       <button class="btn btn-primary" id="saveCompanyBtn">${isNew?'Add Company':'Save Changes'}</button>
     </div>
   </div>`);
-  overlay.querySelector('#closeBtn').addEventListener('click', closeModal);
-  overlay.querySelector('#cancelBtn').addEventListener('click', closeModal);
+  overlay.querySelector('#closeBtn').addEventListener('click', () => closeModal());
+  overlay.querySelector('#cancelBtn').addEventListener('click', () => closeModal());
+  trackModalDirty(overlay);
   overlay.querySelector('#saveCompanyBtn').addEventListener('click', () => {
     const name = overlay.querySelector('#cName').value.trim();
     if (!name){ toast('Company name is required.', 'error'); return; }
@@ -1488,7 +1562,7 @@ function openCompanyModal(company){
         queueWrite('saveCompany', row);
       });
     }
-    saveCache(); closeModal(); renderCompanies();
+    saveCache(); closeModal(true); renderCompanies();
     toast(isNew ? 'Company added.' : 'Company updated.', 'success');
   });
 }
@@ -1509,8 +1583,9 @@ function openVesselModal(vessel, companyName){
       <button class="btn btn-primary" id="saveVesselBtn">${isNew?'Add Vessel':'Save Changes'}</button>
     </div>
   </div>`);
-  overlay.querySelector('#closeBtn').addEventListener('click', closeModal);
-  overlay.querySelector('#cancelBtn').addEventListener('click', closeModal);
+  overlay.querySelector('#closeBtn').addEventListener('click', () => closeModal());
+  overlay.querySelector('#cancelBtn').addEventListener('click', () => closeModal());
+  trackModalDirty(overlay);
   overlay.querySelector('#saveVesselBtn').addEventListener('click', () => {
     const name = overlay.querySelector('#vName').value.trim();
     if (!name){ toast('Vessel name is required.', 'error'); return; }
@@ -1519,7 +1594,7 @@ function openVesselModal(vessel, companyName){
     const record = { id: vessel ? vessel.id : uid('CMP'), company: companyName, contactName: base.contactName||'', contactEmail: base.contactEmail||'', reminderEmails: base.reminderEmails||'', vessel: name, vtype };
     const idx = STATE.companies.findIndex(x => x.id === record.id);
     if (idx > -1) STATE.companies[idx] = record; else STATE.companies.push(record);
-    saveCache(); closeModal(); renderCompanies();
+    saveCache(); closeModal(true); renderCompanies();
     queueWrite('saveVessel', record);
     toast(vessel ? 'Vessel updated.' : 'Vessel added.', 'success');
   });
@@ -1689,35 +1764,45 @@ function renderSettingsTypes(body){
       <div class="card">
         <div style="font-weight:700;margin-bottom:10px;">Document Types</div>
         <div class="tag-list" id="licTagList" style="margin-bottom:12px;"></div>
-        <div style="display:flex;gap:8px;"><input id="newLicType" placeholder="New document type…" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:6px;"><button class="btn btn-secondary btn-sm" id="addLicType">Add</button></div>
+        <div style="display:flex;gap:8px;align-items:center;"><input id="newLicType" placeholder="New document type…" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:6px;"><button class="btn btn-secondary btn-sm" id="addLicType">Add</button><span class="help-text" id="licSaveStatus"></span></div>
       </div>
       <div class="card">
         <div style="font-weight:700;margin-bottom:10px;">Vessel Types</div>
         <div class="tag-list" id="vtypeTagList" style="margin-bottom:12px;"></div>
-        <div style="display:flex;gap:8px;"><input id="newVType" placeholder="New vessel type…" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:6px;"><button class="btn btn-secondary btn-sm" id="addVType">Add</button></div>
+        <div style="display:flex;gap:8px;align-items:center;"><input id="newVType" placeholder="New vessel type…" style="flex:1;padding:8px 10px;border:1.5px solid var(--line);border-radius:6px;"><button class="btn btn-secondary btn-sm" id="addVType">Add</button><span class="help-text" id="vtypeSaveStatus"></span></div>
       </div>
     </div>
   `;
   function renderTags(){
     document.getElementById('licTagList').innerHTML = STATE.licTypes.map(t => `<span class="tag-pill">${escapeHtml(t)}<button data-remove-lic="${escapeHtml(t)}">✕</button></span>`).join('') || '<span class="help-text">None yet.</span>';
     document.getElementById('vtypeTagList').innerHTML = STATE.vTypes.map(t => `<span class="tag-pill">${escapeHtml(t)}<button data-remove-vtype="${escapeHtml(t)}">✕</button></span>`).join('') || '<span class="help-text">None yet.</span>';
-    document.querySelectorAll('[data-remove-lic]').forEach(b => b.addEventListener('click', () => { STATE.licTypes = STATE.licTypes.filter(x=>x!==b.dataset.removeLic); commitLists(); renderTags(); }));
-    document.querySelectorAll('[data-remove-vtype]').forEach(b => b.addEventListener('click', () => { STATE.vTypes = STATE.vTypes.filter(x=>x!==b.dataset.removeVtype); commitLists(); renderTags(); }));
+    document.querySelectorAll('[data-remove-lic]').forEach(b => b.addEventListener('click', () => { STATE.licTypes = STATE.licTypes.filter(x=>x!==b.dataset.removeLic); commitLists('lic'); renderTags(); }));
+    document.querySelectorAll('[data-remove-vtype]').forEach(b => b.addEventListener('click', () => { STATE.vTypes = STATE.vTypes.filter(x=>x!==b.dataset.removeVtype); commitLists('vtype'); renderTags(); }));
   }
-  function commitLists(){
+  async function commitLists(which){
     saveCache();
-    queueWrite('saveLicTypes', { items: JSON.stringify(STATE.licTypes) });
-    queueWrite('saveVTypes', { items: JSON.stringify(STATE.vTypes) });
+    const statusEl = document.getElementById(which === 'vtype' ? 'vtypeSaveStatus' : 'licSaveStatus');
+    if (statusEl) statusEl.textContent = 'Saving…';
+    try {
+      if (which !== 'vtype') await apiCall('saveLicTypes', { items: JSON.stringify(STATE.licTypes) });
+      if (which !== 'lic') await apiCall('saveVTypes', { items: JSON.stringify(STATE.vTypes) });
+      if (statusEl){ statusEl.textContent = 'Saved'; setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 1500); }
+    } catch(e){
+      // fall back to the offline queue if the direct call failed (e.g. temporarily offline)
+      if (which !== 'vtype') queueWrite('saveLicTypes', { items: JSON.stringify(STATE.licTypes) });
+      if (which !== 'lic') queueWrite('saveVTypes', { items: JSON.stringify(STATE.vTypes) });
+      if (statusEl) statusEl.textContent = 'Saved offline — will sync';
+    }
   }
   document.getElementById('addLicType').addEventListener('click', () => {
     const v = document.getElementById('newLicType').value.trim();
     if (!v || STATE.licTypes.includes(v)) return;
-    STATE.licTypes.push(v); document.getElementById('newLicType').value=''; commitLists(); renderTags();
+    STATE.licTypes.push(v); document.getElementById('newLicType').value=''; commitLists('lic'); renderTags();
   });
   document.getElementById('addVType').addEventListener('click', () => {
     const v = document.getElementById('newVType').value.trim();
     if (!v || STATE.vTypes.includes(v)) return;
-    STATE.vTypes.push(v); document.getElementById('newVType').value=''; commitLists(); renderTags();
+    STATE.vTypes.push(v); document.getElementById('newVType').value=''; commitLists('vtype'); renderTags();
   });
   renderTags();
 }
@@ -1808,14 +1893,29 @@ function renderSettingsData(body){
         <button class="btn btn-secondary btn-sm" id="saveOrgName">Save</button>
       </div>
       <div class="card">
-        <div style="font-weight:700;margin-bottom:8px;">Export Settings</div>
-        <div class="help-text" style="margin-bottom:10px;">Download document types, vessel types, required-document matrix and settings as JSON.</div>
-        <button class="btn btn-secondary btn-sm" id="exportSettingsBtn">Export JSON</button>
+        <div style="font-weight:700;margin-bottom:8px;">Export Settings (config only)</div>
+        <div class="help-text" style="margin-bottom:10px;">Document types, vessel types, required-document matrix, and settings — not your documents or companies.</div>
+        <button class="btn btn-secondary btn-sm" id="exportSettingsBtn">Export Config JSON</button>
       </div>
       <div class="card">
-        <div style="font-weight:700;margin-bottom:8px;">Import Settings</div>
-        <div class="help-text" style="margin-bottom:10px;">Upload a previously exported settings JSON file.</div>
+        <div style="font-weight:700;margin-bottom:8px;">Import Settings (config only)</div>
+        <div class="help-text" style="margin-bottom:10px;">Upload a previously exported config JSON file.</div>
         <input type="file" id="importSettingsFile" accept="application/json">
+      </div>
+    </div>
+
+    <div class="section-title">Full Data Backup</div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;">
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">Download Full Backup</div>
+        <div class="help-text" style="margin-bottom:10px;">Everything: all documents, companies &amp; vessels, document/vessel types, required-document matrix, and settings, in one file. Keep this somewhere safe — it's the fastest way to recover if anything ever goes wrong with the app or the Sheet.</div>
+        <button class="btn btn-primary btn-sm" id="fullBackupBtn">Download Full Backup</button>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:8px;">Restore from Backup</div>
+        <div class="help-text" style="margin-bottom:10px;">Upload a full backup file. Records are matched by ID: existing documents/companies are updated, new ones are added. This does <b>not</b> delete anything currently in the register — including records removed after the backup was taken.</div>
+        <input type="file" id="fullRestoreFile" accept="application/json">
+        <div class="help-text" id="restoreStatus" style="margin-top:8px;"></div>
       </div>
     </div>
   `;
@@ -1828,8 +1928,7 @@ function renderSettingsData(body){
   });
   document.getElementById('exportSettingsBtn').addEventListener('click', () => {
     const payload = { licTypes: STATE.licTypes, vTypes: STATE.vTypes, docTypeRules: STATE.docTypeRules, settings: STATE.settings };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'compliance-settings.json'; a.click();
+    downloadJson(payload, 'compliance-settings.json');
   });
   document.getElementById('importSettingsFile').addEventListener('change', (e) => {
     const file = e.target.files[0]; if (!file) return;
@@ -1849,6 +1948,61 @@ function renderSettingsData(body){
     };
     reader.readAsText(file);
   });
+
+  document.getElementById('fullBackupBtn').addEventListener('click', () => {
+    const payload = {
+      backupType: 'full', version: 1, exportedAt: new Date().toISOString(),
+      documents: STATE.documents, companies: STATE.companies,
+      licTypes: STATE.licTypes, vTypes: STATE.vTypes, docTypeRules: STATE.docTypeRules, settings: STATE.settings
+    };
+    const stamp = new Date().toISOString().slice(0,10);
+    downloadJson(payload, 'compliance-full-backup-' + stamp + '.json');
+    toast('Full backup downloaded.', 'success');
+  });
+
+  document.getElementById('fullRestoreFile').addEventListener('change', (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    const statusEl = document.getElementById('restoreStatus');
+    const reader = new FileReader();
+    reader.onload = async () => {
+      let obj;
+      try { obj = JSON.parse(reader.result); } catch(err){ toast('Invalid backup file.', 'error'); return; }
+      if (!obj.documents && !obj.companies){ toast('This file does not look like a full backup.', 'error'); return; }
+      if (!confirm('Restore ' + (obj.documents||[]).length + ' document(s) and ' + (obj.companies||[]).length + ' vessel(s) from this backup? Matching records will be updated, new ones added. Nothing will be deleted.')) return;
+
+      statusEl.textContent = 'Restoring…';
+      let docCount = 0, companyCount = 0;
+
+      (obj.documents || []).forEach(rec => {
+        const idx = STATE.documents.findIndex(x => x.id === rec.id);
+        if (idx > -1) STATE.documents[idx] = rec; else STATE.documents.push(rec);
+        queueWrite('saveDocument', rec);
+        docCount++;
+      });
+      (obj.companies || []).forEach(rec => {
+        const idx = STATE.companies.findIndex(x => x.id === rec.id);
+        if (idx > -1) STATE.companies[idx] = rec; else STATE.companies.push(rec);
+        queueWrite('saveCompany', rec);
+        companyCount++;
+      });
+      if (obj.licTypes){ STATE.licTypes = Array.from(new Set([...STATE.licTypes, ...obj.licTypes])); queueWrite('saveLicTypes', { items: JSON.stringify(STATE.licTypes) }); }
+      if (obj.vTypes){ STATE.vTypes = Array.from(new Set([...STATE.vTypes, ...obj.vTypes])); queueWrite('saveVTypes', { items: JSON.stringify(STATE.vTypes) }); }
+      if (obj.docTypeRules){ STATE.docTypeRules = obj.docTypeRules; queueWrite('saveDocTypeRules', { rules: JSON.stringify(obj.docTypeRules) }); }
+      if (obj.settings){ STATE.settings = { ...STATE.settings, ...obj.settings }; }
+
+      saveCache();
+      statusEl.textContent = 'Restored ' + docCount + ' document(s) and ' + companyCount + ' vessel(s). Syncing to server…';
+      toast('Backup restored. Syncing to server…', 'success');
+      renderCurrentTab();
+    };
+    reader.readAsText(file);
+  });
+}
+
+function downloadJson(obj, filename){
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type:'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 function renderSettingsActivity(body){
