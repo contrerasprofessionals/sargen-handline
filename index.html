@@ -558,6 +558,22 @@ function escapeHtml(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+/**
+ * normalizeLink: if a link is missing a protocol (e.g. "www.gmail.com" or
+ * "drive.google.com/xyz"), the browser treats it as a path relative to the
+ * current page instead of an external URL. Prepend https:// when there's
+ * no protocol so links always resolve to the right place — applied both
+ * when saving new/edited links AND when rendering any link already stored,
+ * so previously-saved bad links display correctly without needing a re-save.
+ */
+function normalizeLink(link){
+  if (!link) return '';
+  const trimmed = String(link).trim();
+  if (!trimmed) return '';
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) || /^mailto:/i.test(trimmed)) return trimmed;
+  return 'https://' + trimmed;
+}
+
 function el(html){ const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 
 function toast(msg, type='success'){
@@ -1230,7 +1246,9 @@ const DOC_COLS = [
 function renderDocumentsTable(){
   const table = document.getElementById('docsTable');
   const docs = filteredDocuments();
-  document.getElementById('docCount').textContent = docs.length + ' document' + (docs.length===1?'':'s');
+  document.getElementById('docCount').textContent = docs.length === STATE.documents.length
+    ? docs.length + ' document' + (docs.length===1?'':'s')
+    : docs.length + ' of ' + STATE.documents.length + ' documents';
 
   const sortArrow = (key) => STATE.docsSort.col === key ? (STATE.docsSort.dir === 'asc' ? '▲' : '▼') : '';
 
@@ -1248,7 +1266,7 @@ function renderDocumentsTable(){
         <td>${escapeHtml(d.type)}</td><td class="num-cell">${escapeHtml(d.num)}</td>
         <td class="mono">${fmtDate(d.issued)}</td><td class="mono">${fmtDate(d.expiry)}</td>
         <td><span class="badge badge-${status}">${statusLabel(status, d)}</span></td>
-        <td onclick="event.stopPropagation()">${d.link ? `<a href="${escapeHtml(d.link)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="padding:4px 10px;">View ↗</a>` : '<span class="help-text">—</span>'}</td>
+        <td onclick="event.stopPropagation()">${d.link ? `<a href="${escapeHtml(normalizeLink(d.link))}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" style="padding:4px 10px;">View ↗</a>` : '<span class="help-text">—</span>'}</td>
       </tr>`;
     }).join('') || emptyRow(DOC_COLS.length + (isEditor()?2:1))}</tbody>`;
 
@@ -1323,7 +1341,7 @@ function openDocumentView(id){
         <div class="detail-item"><div class="dt-label">Last Modified</div><div class="dt-value mono">${d.lastModified ? new Date(d.lastModified).toLocaleString() : '—'}</div></div>
         <div class="detail-item"><div class="dt-label">Modified By</div><div class="dt-value">${escapeHtml(d.modifiedBy)||'—'}</div></div>
       </div>
-      ${d.link ? `<div style="margin-bottom:18px;"><a href="${escapeHtml(d.link)}" target="_blank" rel="noopener">Open document link →</a></div>` : ''}
+      ${d.link ? `<div style="margin-bottom:18px;"><a href="${escapeHtml(normalizeLink(d.link))}" target="_blank" rel="noopener">Open document link →</a></div>` : ''}
       <div class="section-title" style="margin-top:8px;">Version History</div>
       <div id="historyBox"><div class="help-text">Loading…</div></div>
     </div>
@@ -1349,7 +1367,7 @@ async function loadHistoryInto(box, docId){
     box.innerHTML = hist.map(h => `<div class="history-item">
       <div class="h-date">${h.savedAt ? new Date(h.savedAt).toLocaleString() : ''}</div>
       <div>Number: <b>${escapeHtml(h.num)||'—'}</b> · Issued: ${fmtDate(h.issued)} · Expiry: ${h.noExpiry==='true'?'No expiry':fmtDate(h.expiry)}</div>
-      ${h.link ? `<div><a href="${escapeHtml(h.link)}" target="_blank" rel="noopener">View file for this version →</a></div>` : ''}
+      ${h.link ? `<div><a href="${escapeHtml(normalizeLink(h.link))}" target="_blank" rel="noopener">View file for this version →</a></div>` : ''}
     </div>`).join('');
   } catch(e){
     box.innerHTML = `<div class="help-text">History unavailable offline.</div>`;
@@ -1386,7 +1404,7 @@ function openDocumentModal(doc){
           <div class="field"><label>Issued Date</label><input type="date" id="fdIssued" value="${doc?doc.issued:''}"></div>
           <div class="field"><label>Expiry Date</label><input type="date" id="fdExpiry" value="${doc?doc.expiry:''}"></div>
           <div class="field" style="align-self:end;"><div class="checkbox-row"><input type="checkbox" id="fdNoExpiry" ${doc&&(doc.noExpiry===true||doc.noExpiry==='true')?'checked':''}><label style="margin:0;text-transform:none;font-weight:500;">No expiry date</label></div></div>
-          <div class="field span2"><label>Document Link (URL)</label><input id="fdLink" value="${doc?escapeHtml(doc.link):''}" placeholder="https://drive.google.com/…"></div>
+          <div class="field span2"><label>Document Link (URL)</label><input id="fdLink" value="${doc?escapeHtml(normalizeLink(doc.link)):''}" placeholder="https://drive.google.com/…"></div>
         </div>
       </form>
       ${isNew ? '' : `<div class="help-text" style="margin-top:10px;"><b>Save Changes</b> updates this record in place (typo fixes, link updates). <b>Save as New Version</b> archives the current values to Version History first, then saves your edits as the new current version — use this when the actual document has been renewed or reissued.</div>`}
@@ -1442,7 +1460,7 @@ function openDocumentModal(doc){
       issued: overlay.querySelector('#fdIssued').value,
       expiry: noExpiryChk.checked ? '' : expiryInput.value,
       noExpiry: noExpiryChk.checked ? 'true' : 'false',
-      link: overlay.querySelector('#fdLink').value,
+      link: normalizeLink(overlay.querySelector('#fdLink').value),
       lastModified: new Date().toISOString(),
       createdAt: doc ? doc.createdAt : new Date().toISOString(),
       modifiedBy: STATE.auth.role
@@ -1491,9 +1509,10 @@ function renderTracker(){
       </select>
       <button class="btn btn-ghost btn-sm" id="tfClear">Clear</button>
     </div>
-    <div class="tag-list" style="margin-bottom:16px;">
+    <div class="tag-list" style="margin-bottom:10px;">
       <span class="badge badge-active">Active</span><span class="badge badge-expiring">Expiring ≤30d</span><span class="badge badge-expired">Expired</span><span class="badge badge-noexpiry">Missing</span>
     </div>
+    <div class="help-text" id="trackerCount" style="margin-bottom:12px;"></div>
     <div id="trackerList"></div>
   `;
   ['tfCompany','tfVtype','tfDocType','tfStatus'].forEach(id => {
@@ -1524,9 +1543,14 @@ function renderTracker(){
   });
 
   if (rendered.length === 0){
+    document.getElementById('trackerCount').textContent = '0 of ' + STATE.companies.length + ' vessels';
     box.innerHTML = `<div class="empty-state"><div class="es-title">No vessels match these filters</div>Try clearing a filter.</div>`;
     return;
   }
+
+  document.getElementById('trackerCount').textContent = rendered.length === STATE.companies.length
+    ? rendered.length + ' vessel' + (rendered.length===1?'':'s')
+    : rendered.length + ' of ' + STATE.companies.length + ' vessels';
 
   box.innerHTML = rendered.map(r => {
     const { vessel: v, requiredAll, requiredShown, presentMap, presentCount, pct, expiredTypes, expiringTypes, fullyCompliant } = r;
@@ -1830,6 +1854,11 @@ function exportCompanyReportPdf(r){
   const doc = new jsPDF({ orientation:'portrait' });
   const orgName = STATE.settings.orgName || '';
 
+  // Match the in-app badge colors (teal/amber/coral/slate) for status-driven cells.
+  const STATUS_COLOR = { active:[31,139,107], expiring:[196,131,42], expired:[193,68,44], noexpiry:[91,112,131] };
+  const STATUS_BG = { active:[228,244,238], expiring:[251,238,219], expired:[251,231,226], noexpiry:[234,237,240] };
+  function pctColorRgb(pct){ return pct >= 100 ? STATUS_COLOR.active : pct >= 60 ? STATUS_COLOR.expiring : STATUS_COLOR.expired; }
+
   doc.setFontSize(16); doc.text('Compliance Report: ' + r.companyName, 14, 18);
   doc.setFontSize(10); doc.setTextColor(100);
   doc.text('Generated ' + new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) + (orgName ? ' · ' + orgName : ''), 14, 25);
@@ -1849,17 +1878,32 @@ function exportCompanyReportPdf(r){
       [vs.expiredTypes.length?vs.expiredTypes.length+' expired':'', vs.expiringTypes.length?vs.expiringTypes.length+' expiring':'', vs.missing.length?vs.missing.length+' missing':'', vs.fullyCompliant?'Compliant':''].filter(Boolean).join(', ')
     ]),
     styles:{ fontSize:8.5 },
-    headStyles:{ fillColor:[15,36,54] }
+    headStyles:{ fillColor:[15,36,54] },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 4){ // Compliance % column
+        const pct = parseInt(data.cell.raw, 10);
+        if (!isNaN(pct)){ data.cell.styles.textColor = pctColorRgb(pct); data.cell.styles.fontStyle = 'bold'; }
+      }
+    }
   });
 
   const afterVesselTableY = doc.lastAutoTable.finalY + 10;
   doc.setFontSize(12); doc.text('All Documents on File', 14, afterVesselTableY);
+  const sortedDocs = r.docs.slice().sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
   doc.autoTable({
     startY: afterVesselTableY + 4,
     head: [['Vessel','Document','Number','Expiry','Status']],
-    body: r.docs.slice().sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999')).map(d => [d.vessel, d.type, d.num, (d.noExpiry==='true'||d.noExpiry===true)?'No expiry':fmtDate(d.expiry), statusLabel(docStatus(d), d)]),
+    body: sortedDocs.map(d => [d.vessel, d.type, d.num, (d.noExpiry==='true'||d.noExpiry===true)?'No expiry':fmtDate(d.expiry), statusLabel(docStatus(d), d)]),
     styles:{ fontSize:8.5 },
-    headStyles:{ fillColor:[15,36,54] }
+    headStyles:{ fillColor:[15,36,54] },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 4){ // Status column
+        const status = docStatus(sortedDocs[data.row.index]);
+        data.cell.styles.textColor = STATUS_COLOR[status];
+        data.cell.styles.fillColor = STATUS_BG[status];
+        data.cell.styles.fontStyle = 'bold';
+      }
+    }
   });
 
   doc.save('compliance-report-' + r.companyName.replace(/[^a-z0-9]+/gi,'-').toLowerCase() + '.pdf');
@@ -1872,7 +1916,7 @@ function buildReminderBodyClient(doc, thresholdIdx){
   const key = 'reminderTemplate' + (thresholdIdx + 1);
   let tpl = STATE.settings[key] || defaultTemplateClient(thresholdIdx);
   const dLeft = daysBetween(doc.expiry);
-  const map = { company:doc.company, vessel:doc.vessel, vtype:doc.vtype, docType:doc.type, docNumber:doc.num, expiryDate:fmtDate(doc.expiry), daysLeft:String(dLeft), link:doc.link||'' };
+  const map = { company:doc.company, vessel:doc.vessel, vtype:doc.vtype, docType:doc.type, docNumber:doc.num, expiryDate:fmtDate(doc.expiry), daysLeft:String(dLeft), link:normalizeLink(doc.link)||'' };
   Object.keys(map).forEach(k => { tpl = tpl.split('{{'+k+'}}').join(map[k]); });
   return tpl.replace(/<[^>]+>/g, '');
 }
@@ -1973,12 +2017,23 @@ function exportDocumentsPdf(){
   const docs = filteredDocuments();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation:'landscape' });
+  const STATUS_COLOR = { active:[31,139,107], expiring:[196,131,42], expired:[193,68,44], noexpiry:[91,112,131] };
+  const STATUS_BG = { active:[228,244,238], expiring:[251,238,219], expired:[251,231,226], noexpiry:[234,237,240] };
   doc.setFontSize(14); doc.text('Document Register', 14, 16);
   doc.autoTable({
     startY: 22,
     head: [['Vessel','Company','Vessel Type','Document','Number','Issued','Expiry','Status']],
     body: docs.map(d => [d.vessel,d.company,d.vtype,d.type,d.num,fmtDate(d.issued),(d.noExpiry==='true'||d.noExpiry===true)?'No expiry':fmtDate(d.expiry),statusLabel(docStatus(d),d)]),
-    styles:{ fontSize:8 }
+    styles:{ fontSize:8 },
+    headStyles:{ fillColor:[15,36,54] },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 7){ // Status column
+        const status = docStatus(docs[data.row.index]);
+        data.cell.styles.textColor = STATUS_COLOR[status];
+        data.cell.styles.fillColor = STATUS_BG[status];
+        data.cell.styles.fontStyle = 'bold';
+      }
+    }
   });
   doc.save('document-register.pdf');
 }
