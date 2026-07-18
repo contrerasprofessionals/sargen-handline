@@ -1840,7 +1840,10 @@ function renderCompanyReportDetail(c, companyName){
     <div class="section-title">All Documents on File</div>
     <div class="table-wrap"><table>
       <thead><tr><th>Vessel</th><th>Document</th><th>Number</th><th>Expiry</th><th>Status</th></tr></thead>
-      <tbody>${r.docs.slice().sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999')).map(d => docRowHtml(d)).join('') || emptyRow(5)}</tbody>
+      <tbody>${r.docs.slice().sort((a,b) => {
+        const vc = String(a.vessel).localeCompare(String(b.vessel), undefined, { numeric:true });
+        return vc !== 0 ? vc : (a.expiry||'9999').localeCompare(b.expiry||'9999');
+      }).map(d => docRowHtml(d)).join('') || emptyRow(5)}</tbody>
     </table></div>
   `;
   document.getElementById('backToReports').addEventListener('click', () => { STATE.reportsSelectedCompany = null; renderReports(); });
@@ -1889,7 +1892,11 @@ function exportCompanyReportPdf(r){
 
   const afterVesselTableY = doc.lastAutoTable.finalY + 10;
   doc.setFontSize(12); doc.text('All Documents on File', 14, afterVesselTableY);
-  const sortedDocs = r.docs.slice().sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999'));
+  const sortedDocs = r.docs.slice().sort((a,b) => {
+    const vesselCmp = String(a.vessel).localeCompare(String(b.vessel), undefined, { numeric:true });
+    if (vesselCmp !== 0) return vesselCmp;
+    return (a.expiry||'9999').localeCompare(b.expiry||'9999');
+  });
   doc.autoTable({
     startY: afterVesselTableY + 4,
     head: [['Vessel','Document','Number','Expiry','Status']],
