@@ -310,9 +310,13 @@ tbody tr:hover{background:var(--neutral-bg);}
 .doc-chip.present{border-color:var(--teal);background:var(--teal-bg);}
 .doc-chip.missing{border-color:var(--line);background:var(--neutral-bg);color:var(--ink-soft);}
 .doc-chip.missing:hover{border-color:var(--navy-600);}
+.doc-chip.chip-expiring{border-color:var(--amber);background:var(--amber-bg);}
+.doc-chip.chip-expired{border-color:var(--coral);background:var(--coral-bg);}
 .doc-chip .chip-dot{width:8px;height:8px;border-radius:50%;flex:none;}
 .doc-chip.present .chip-dot{background:var(--teal);}
 .doc-chip.missing .chip-dot{background:var(--slate-300);}
+.doc-chip.chip-expiring .chip-dot{background:var(--amber);}
+.doc-chip.chip-expired .chip-dot{background:var(--coral);}
 
 .empty-state{text-align:center;padding:50px 20px;color:var(--ink-soft);}
 .empty-state svg{width:44px;height:44px;opacity:.35;margin-bottom:10px;}
@@ -470,10 +474,12 @@ const STATE = {
   online: navigator.onLine,
   queue: [],
   dashboardFilter: null, // 'active'|'expiring'|'expired'|'noexpiry'|null
+  dashboardTableFilters: { company:'', vtype:'', days:'' },
   docsFilters: { company:'', vessel:'', vtype:'', type:'', status:'', dateFrom:'', dateTo:'', search:'' },
   docsSort: { col: 'expiry', dir: 'asc' },
   docsSelected: new Set(),
   trackerFilters: { company:'', vtype:'', docType:'', status:'' },
+  reportsSelectedCompany: null,
   idleTimer: null,
   modalDirty: false,
 };
@@ -812,6 +818,7 @@ const TABS = [
   { id:'documents', label:'Documents', icon:'M6 2h9l5 5v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM14 2v6h6' },
   { id:'tracker', label:'Doc Tracker', icon:'M9 12l2 2 4-4M12 3l8 4v5c0 5-3.5 9-8 10-4.5-1-8-5-8-10V7l8-4z' },
   { id:'companies', label:'Companies', icon:'M3 21h18M5 21V7l7-4 7 4v14M9 9h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1' },
+  { id:'reports', label:'Reports', icon:'M4 19h16M7 19V9m5 10V5m5 14v-7' },
   { id:'reminders', label:'Reminders', icon:'M12 3a6 6 0 0 0-6 6c0 5-2 6-2 7h16s-2-1-2-7a6 6 0 0 0-6-6zM10 20a2 2 0 0 0 4 0' },
   { id:'settings', label:'Settings', icon:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8-3a8 8 0 0 0-.1-1.2l2-1.6-2-3.4-2.3 1a8 8 0 0 0-2-1.2L15 3H9l-.6 2.6a8 8 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.6A8 8 0 0 0 4 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.3-1c.6.5 1.3.9 2 1.2L9 21h6l.6-2.6c.7-.3 1.4-.7 2-1.2l2.3 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z' },
 ];
@@ -845,7 +852,7 @@ function setTab(tabId){
 function renderCurrentTab(){
   const map = {
     dashboard: renderDashboard, documents: renderDocuments, tracker: renderTracker,
-    companies: renderCompanies, reminders: renderReminders, settings: renderSettings
+    companies: renderCompanies, reports: renderReports, reminders: renderReminders, settings: renderSettings
   };
   const fn = map[STATE.currentTab] || renderDashboard;
   fn();
@@ -941,6 +948,8 @@ function renderDashboard(){
 
   const companiesSet = new Set(STATE.companies.map(c => c.company).filter(Boolean));
   const vesselsSet = new Set(STATE.companies.map(c => c.company + '|' + c.vessel).filter(Boolean));
+  const companies = [...new Set(STATE.companies.map(c => c.company))].sort();
+  const df = STATE.dashboardTableFilters;
 
   c.innerHTML = `
     <div class="grid stat-grid">
@@ -949,13 +958,34 @@ function renderDashboard(){
       ${statCard('expired','Expired','var(--coral)',counts.expired)}
       ${statCard('noexpiry','No Expiry','var(--slate-500)',counts.noexpiry)}
     </div>
-    <div class="grid" style="grid-template-columns:1fr 1fr;margin-bottom:22px;">
-      <div class="card"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Companies</div><div style="font-family:var(--font-mono);font-size:28px;font-weight:600;margin-top:6px;">${companiesSet.size}</div></div>
-      <div class="card"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Vessels</div><div style="font-family:var(--font-mono);font-size:28px;font-weight:600;margin-top:6px;">${vesselsSet.size}</div></div>
+    <div class="grid" style="grid-template-columns:1.1fr 1fr;margin-bottom:22px;align-items:stretch;">
+      <div class="card" style="display:flex;align-items:center;gap:22px;">
+        <div id="statusDonut"></div>
+        <div style="flex:1;">
+          <div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;margin-bottom:8px;">Status Distribution</div>
+          ${donutLegend(counts)}
+        </div>
+      </div>
+      <div class="grid" style="grid-template-columns:1fr 1fr;">
+        <div class="card"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Companies</div><div style="font-family:var(--font-mono);font-size:28px;font-weight:600;margin-top:6px;">${companiesSet.size}</div></div>
+        <div class="card"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Vessels</div><div style="font-family:var(--font-mono);font-size:28px;font-weight:600;margin-top:6px;">${vesselsSet.size}</div></div>
+      </div>
     </div>
     <div class="section-title">Missing Documents by Vessel</div>
     <div id="missingSummary" class="card" style="padding:0;overflow:hidden;"></div>
     <div class="section-title">Expiry Table</div>
+    <div class="filters-bar">
+      <select id="dfCompany"><option value="">All Companies</option>${companies.map(x=>`<option ${df.company===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="dfVtype"><option value="">All Vessel Types</option>${STATE.vTypes.map(x=>`<option ${df.vtype===x?'selected':''}>${escapeHtml(x)}</option>`).join('')}</select>
+      <select id="dfDays">
+        <option value="">Any timeframe</option>
+        <option value="7" ${df.days==='7'?'selected':''}>Expiring within 7 days</option>
+        <option value="30" ${df.days==='30'?'selected':''}>Expiring within 30 days</option>
+        <option value="60" ${df.days==='60'?'selected':''}>Expiring within 60 days</option>
+        <option value="90" ${df.days==='90'?'selected':''}>Expiring within 90 days</option>
+      </select>
+      <button class="btn btn-ghost btn-sm" id="dfClear">Clear</button>
+    </div>
     <div class="toolbar"><div class="toolbar-left"><span class="help-text" id="dashFilterLabel">Showing all documents</span></div></div>
     <div class="table-wrap"><table id="dashTable"></table></div>
   `;
@@ -967,7 +997,16 @@ function renderDashboard(){
       renderDashboard();
     });
   });
+  ['dfCompany','dfVtype','dfDays'].forEach(id => {
+    document.getElementById(id).addEventListener('change', (e) => {
+      const map = { dfCompany:'company', dfVtype:'vtype', dfDays:'days' };
+      df[map[id]] = e.target.value;
+      renderDashboardTable();
+    });
+  });
+  document.getElementById('dfClear').addEventListener('click', () => { STATE.dashboardTableFilters = { company:'', vtype:'', days:'' }; renderDashboard(); });
 
+  document.getElementById('statusDonut').innerHTML = buildDonutChart(counts);
   renderMissingSummary();
   renderDashboardTable();
 
@@ -981,12 +1020,63 @@ function renderDashboard(){
   }
 }
 
+function donutLegend(counts){
+  const items = [['active','Active','var(--teal)'],['expiring','Expiring','var(--amber)'],['expired','Expired','var(--coral)'],['noexpiry','No Expiry','var(--slate-500)']];
+  const total = counts.active + counts.expiring + counts.expired + counts.noexpiry;
+  return `<div style="display:flex;flex-direction:column;gap:6px;">
+    ${items.map(([k,label,color]) => `<div style="display:flex;align-items:center;gap:8px;font-size:12.5px;">
+      <span style="width:9px;height:9px;border-radius:50%;background:${color};flex:none;"></span>
+      <span style="flex:1;">${label}</span>
+      <span class="mono" style="font-weight:600;">${counts[k]}</span>
+      <span class="help-text" style="width:38px;text-align:right;">${total?Math.round(counts[k]/total*100):0}%</span>
+    </div>`).join('')}
+  </div>`;
+}
+
+function buildDonutChart(counts){
+  const total = counts.active + counts.expiring + counts.expired + counts.noexpiry;
+  const r = 46, cx = 56, cy = 56, stroke = 16;
+  const circumference = 2 * Math.PI * r;
+  if (total === 0){
+    return `<div style="position:relative;width:112px;height:112px;flex:none;">
+      <svg width="112" height="112" viewBox="0 0 112 112"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--line)" stroke-width="${stroke}"/></svg>
+    </div>`;
+  }
+  const segments = [
+    ['var(--teal)', counts.active], ['var(--amber)', counts.expiring],
+    ['var(--coral)', counts.expired], ['var(--slate-500)', counts.noexpiry]
+  ];
+  let cumulative = 0;
+  const arcs = segments.filter(s => s[1] > 0).map(([color, value]) => {
+    const len = (value / total) * circumference;
+    const dashoffset = -cumulative;
+    cumulative += len;
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-dasharray="${len} ${circumference - len}" stroke-dashoffset="${dashoffset}"/>`;
+  }).join('');
+  return `<div style="position:relative;width:112px;height:112px;flex:none;">
+    <svg width="112" height="112" viewBox="0 0 112 112" style="transform:rotate(-90deg);">${arcs}</svg>
+    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-weight:700;font-size:16px;">${total}</div>
+  </div>`;
+}
+
 function renderDashboardTable(){
   const table = document.getElementById('dashTable');
+  const df = STATE.dashboardTableFilters;
   let docs = STATE.documents.slice();
   if (STATE.dashboardFilter) docs = docs.filter(d => docStatus(d) === STATE.dashboardFilter);
-  document.getElementById('dashFilterLabel').textContent = STATE.dashboardFilter
-    ? 'Filtered: ' + STATE.dashboardFilter + ' (' + docs.length + ')'
+  if (df.company) docs = docs.filter(d => d.company === df.company);
+  if (df.vtype) docs = docs.filter(d => d.vtype === df.vtype);
+  if (df.days){
+    const horizon = parseInt(df.days, 10);
+    docs = docs.filter(d => {
+      if (d.noExpiry === 'true' || d.noExpiry === true || !d.expiry) return false;
+      const dLeft = daysBetween(d.expiry);
+      return dLeft !== null && dLeft <= horizon;
+    });
+  }
+  const activeFilters = [STATE.dashboardFilter, df.company, df.vtype, df.days].filter(Boolean).length;
+  document.getElementById('dashFilterLabel').textContent = activeFilters
+    ? 'Filtered (' + docs.length + ' document' + (docs.length===1?'':'s') + ')'
     : 'Showing all documents (' + docs.length + ')';
   docs.sort((a,b) => (a.expiry||'9999').localeCompare(b.expiry||'9999'));
   docs = docs.slice(0, 60);
@@ -1013,10 +1103,8 @@ function renderMissingSummary(){
   const vessels = STATE.companies;
   if (vessels.length === 0){ box.innerHTML = `<div class="empty-state" style="padding:24px;">No vessels registered yet.</div>`; return; }
   const rows = vessels.map(v => {
-    const required = requiredDocTypesFor(v.vtype);
-    const present = new Set(STATE.documents.filter(d => d.company === v.company && d.vessel === v.vessel).map(d => d.type));
-    const missing = required.filter(t => !present.has(t));
-    return { v, missing };
+    const stats = vesselComplianceStats(v);
+    return { v, missing: stats.missing };
   }).filter(r => r.missing.length > 0);
 
   if (rows.length === 0){ box.innerHTML = `<div class="empty-state" style="padding:24px;">All vessels have their required documents on file.</div>`; return; }
@@ -1028,6 +1116,27 @@ function renderMissingSummary(){
 
 function requiredDocTypesFor(vtype){
   return STATE.docTypeRules.filter(r => r.vtype === vtype && (r.required === true || r.required === 'true')).map(r => r.docType);
+}
+
+/**
+ * Shared compliance calculation for a single vessel, used by the Dashboard
+ * missing-documents summary, the Doc Tracker, and Company Reports so the
+ * definition of "compliant" stays identical everywhere.
+ */
+function vesselComplianceStats(v){
+  const requiredAll = requiredDocTypesFor(v.vtype);
+  const docsForVessel = STATE.documents.filter(d => d.company === v.company && d.vessel === v.vessel);
+  const presentMap = {};
+  docsForVessel.forEach(d => { if (!presentMap[d.type]) presentMap[d.type] = d; });
+
+  const missing = requiredAll.filter(t => !presentMap[t]);
+  const expiredTypes = requiredAll.filter(t => presentMap[t] && docStatus(presentMap[t]) === 'expired');
+  const expiringTypes = requiredAll.filter(t => presentMap[t] && docStatus(presentMap[t]) === 'expiring');
+  const presentCount = requiredAll.length - missing.length;
+  const pct = requiredAll.length ? Math.round((presentCount / requiredAll.length) * 100) : 100;
+  const fullyCompliant = missing.length === 0 && expiredTypes.length === 0;
+
+  return { vessel: v, requiredAll, presentMap, missing, expiredTypes, expiringTypes, presentCount, pct, fullyCompliant };
 }
 
 /* ============================================================
@@ -1240,6 +1349,7 @@ async function loadHistoryInto(box, docId){
     box.innerHTML = hist.map(h => `<div class="history-item">
       <div class="h-date">${h.savedAt ? new Date(h.savedAt).toLocaleString() : ''}</div>
       <div>Number: <b>${escapeHtml(h.num)||'—'}</b> · Issued: ${fmtDate(h.issued)} · Expiry: ${h.noExpiry==='true'?'No expiry':fmtDate(h.expiry)}</div>
+      ${h.link ? `<div><a href="${escapeHtml(h.link)}" target="_blank" rel="noopener">View file for this version →</a></div>` : ''}
     </div>`).join('');
   } catch(e){
     box.innerHTML = `<div class="help-text">History unavailable offline.</div>`;
@@ -1279,9 +1389,11 @@ function openDocumentModal(doc){
           <div class="field span2"><label>Document Link (URL)</label><input id="fdLink" value="${doc?escapeHtml(doc.link):''}" placeholder="https://drive.google.com/…"></div>
         </div>
       </form>
+      ${isNew ? '' : `<div class="help-text" style="margin-top:10px;"><b>Save Changes</b> updates this record in place (typo fixes, link updates). <b>Save as New Version</b> archives the current values to Version History first, then saves your edits as the new current version — use this when the actual document has been renewed or reissued.</div>`}
     </div>
     <div class="modal-foot">
       <button class="btn btn-secondary" id="cancelBtn">Cancel</button>
+      ${isNew ? '' : `<button class="btn btn-secondary" id="saveVersionBtn" title="Archive the current record as a version, then save these as the new current values">Save as New Version</button>`}
       <button class="btn btn-primary" id="saveDocBtn">${isNew?'Add Document':'Save Changes'}</button>
     </div>
   </div>`);
@@ -1310,13 +1422,15 @@ function openDocumentModal(doc){
   trackModalDirty(overlay);
   overlay.querySelector('#closeBtn').addEventListener('click', () => closeModal());
   overlay.querySelector('#cancelBtn').addEventListener('click', () => closeModal());
-  const saveBtn = overlay.querySelector('#saveDocBtn');
-  saveBtn.addEventListener('click', () => {
+
+  function doSave(asNewVersion, triggerBtn){
     if (STATE.isSaving) return;
     const vessel = vesselSelect.value;
     const type = overlay.querySelector('#fdType').value;
     if (!vessel || !type){ toast('Vessel and document type are required.', 'error'); return; }
-    STATE.isSaving = true; btnLoad(saveBtn);
+    if (asNewVersion && !confirm('This will archive the current record as a version in history, then save your changes as the new current version. Continue?')) return;
+
+    STATE.isSaving = true; btnLoad(triggerBtn);
 
     const record = {
       id: doc ? doc.id : uid('DOC'),
@@ -1339,11 +1453,16 @@ function openDocumentModal(doc){
     saveCache();
     closeModal(true);
     renderCurrentTab();
-    toast(doc ? 'Document updated.' : 'Document added.', 'success');
+    toast(asNewVersion ? 'New version saved — previous version archived to history.' : (doc ? 'Document updated.' : 'Document added.'), 'success');
 
-    queueWrite('saveDocument', record);
+    queueWrite('saveDocument', { ...record, saveAsNewVersion: asNewVersion ? 'true' : 'false' });
     STATE.isSaving = false;
-  });
+  }
+
+  const saveBtn = overlay.querySelector('#saveDocBtn');
+  saveBtn.addEventListener('click', () => doSave(false, saveBtn));
+  const saveVersionBtn = overlay.querySelector('#saveVersionBtn');
+  if (saveVersionBtn) saveVersionBtn.addEventListener('click', () => doSave(true, saveVersionBtn));
 }
 
 /* ============================================================
@@ -1367,8 +1486,13 @@ function renderTracker(){
         <option value="">All Vessels</option>
         <option value="compliant" ${f.status==='compliant'?'selected':''}>Fully Compliant</option>
         <option value="missing" ${f.status==='missing'?'selected':''}>Missing Documents</option>
+        <option value="expired" ${f.status==='expired'?'selected':''}>Has Expired</option>
+        <option value="expiringSoon" ${f.status==='expiringSoon'?'selected':''}>Has Expiring Soon</option>
       </select>
       <button class="btn btn-ghost btn-sm" id="tfClear">Clear</button>
+    </div>
+    <div class="tag-list" style="margin-bottom:16px;">
+      <span class="badge badge-active">Active</span><span class="badge badge-expiring">Expiring ≤30d</span><span class="badge badge-expired">Expired</span><span class="badge badge-noexpiry">Missing</span>
     </div>
     <div id="trackerList"></div>
   `;
@@ -1387,17 +1511,14 @@ function renderTracker(){
   if (f.vtype) vessels = vessels.filter(v => v.vtype === f.vtype);
 
   const rendered = vessels.map(v => {
-    const requiredAll = requiredDocTypesFor(v.vtype);
-    const required = f.docType ? requiredAll.filter(t => t === f.docType) : requiredAll;
-    const docsForVessel = STATE.documents.filter(d => d.company === v.company && d.vessel === v.vessel);
-    const presentMap = {};
-    docsForVessel.forEach(d => { if (!presentMap[d.type]) presentMap[d.type] = d; });
-    const presentCountAll = requiredAll.filter(t => presentMap[t]).length;
-    const pct = requiredAll.length ? Math.round((presentCountAll / requiredAll.length) * 100) : 100;
-    return { v, required, requiredAll, presentMap, presentCountAll, pct };
+    const stats = vesselComplianceStats(v);
+    const requiredShown = f.docType ? stats.requiredAll.filter(t => t === f.docType) : stats.requiredAll;
+    return { ...stats, requiredShown };
   }).filter(r => {
-    if (f.status === 'compliant') return r.pct >= 100;
-    if (f.status === 'missing') return r.pct < 100;
+    if (f.status === 'compliant') return r.fullyCompliant;
+    if (f.status === 'missing') return r.missing.length > 0;
+    if (f.status === 'expired') return r.expiredTypes.length > 0;
+    if (f.status === 'expiringSoon') return r.expiringTypes.length > 0;
     if (f.docType) return r.requiredAll.includes(f.docType); // only show vessels where that doc type is actually required
     return true;
   });
@@ -1407,8 +1528,9 @@ function renderTracker(){
     return;
   }
 
-  box.innerHTML = rendered.map(({ v, required, requiredAll, presentMap, presentCountAll, pct }) => {
-    const ringColor = pct >= 100 ? 'var(--teal)' : pct >= 60 ? 'var(--amber)' : 'var(--coral)';
+  box.innerHTML = rendered.map(r => {
+    const { vessel: v, requiredAll, requiredShown, presentMap, presentCount, pct, expiredTypes, expiringTypes, fullyCompliant } = r;
+    const ringColor = expiredTypes.length > 0 ? 'var(--coral)' : (!fullyCompliant ? 'var(--amber)' : (expiringTypes.length > 0 ? 'var(--amber)' : 'var(--teal)'));
     const circumference = 2 * Math.PI * 26;
     const offset = circumference * (1 - pct/100);
 
@@ -1423,16 +1545,21 @@ function renderTracker(){
         </div>
         <div>
           <div class="vc-title">${escapeHtml(v.vessel)}</div>
-          <div class="vc-sub">${escapeHtml(v.company)} · ${escapeHtml(v.vtype)} · ${presentCountAll}/${requiredAll.length} required documents on file</div>
+          <div class="vc-sub">${escapeHtml(v.company)} · ${escapeHtml(v.vtype)} · ${presentCount}/${requiredAll.length} required documents on file
+            ${expiredTypes.length ? `<span class="badge badge-expired" style="margin-left:6px;">${expiredTypes.length} expired</span>` : ''}
+            ${expiringTypes.length ? `<span class="badge badge-expiring" style="margin-left:6px;">${expiringTypes.length} expiring soon</span>` : ''}
+          </div>
         </div>
       </div>
       <div class="doc-chip-grid">
-        ${required.length === 0 ? `<div class="help-text">${requiredAll.length===0 ? 'No required documents configured for this vessel type. Set them up in Settings.' : 'No required documents match the current filter.'}</div>` :
-          required.map(t => {
+        ${requiredShown.length === 0 ? `<div class="help-text">${requiredAll.length===0 ? 'No required documents configured for this vessel type. Set them up in Settings.' : 'No required documents match the current filter.'}</div>` :
+          requiredShown.map(t => {
             const present = presentMap[t];
-            return `<div class="doc-chip ${present?'present':'missing'}" data-vessel="${escapeHtml(v.vessel)}" data-company="${escapeHtml(v.company)}" data-vtype="${escapeHtml(v.vtype)}" data-type="${escapeHtml(t)}" ${present?`data-docid="${present.id}"`:''}>
+            const status = present ? docStatus(present) : 'missing';
+            const chipClass = present ? 'present' : 'missing';
+            return `<div class="doc-chip ${chipClass} chip-${status}" data-vessel="${escapeHtml(v.vessel)}" data-company="${escapeHtml(v.company)}" data-vtype="${escapeHtml(v.vtype)}" data-type="${escapeHtml(t)}" ${present?`data-docid="${present.id}"`:''}>
               <span style="display:flex;align-items:center;gap:8px;"><span class="chip-dot"></span>${escapeHtml(t)}</span>
-              <span>${present ? '✓' : (isEditor() ? '+ add' : '—')}</span>
+              <span>${present ? (status==='expired'?'⚠ expired':status==='expiring'?'⚠ expiring':'✓') : (isEditor() ? '+ add' : '—')}</span>
             </div>`;
           }).join('')}
       </div>
@@ -1598,6 +1725,144 @@ function openVesselModal(vessel, companyName){
     queueWrite('saveVessel', record);
     toast(vessel ? 'Vessel updated.' : 'Vessel added.', 'success');
   });
+}
+
+/* ============================================================
+   COMPANY REPORTS
+   ============================================================ */
+function companyReportData(companyName){
+  const info = STATE.companies.find(v => v.company === companyName) || {};
+  const vessels = STATE.companies.filter(v => v.company === companyName);
+  const vesselStats = vessels.map(v => vesselComplianceStats(v));
+  const docs = STATE.documents.filter(d => d.company === companyName);
+  const counts = { active:0, expiring:0, expired:0, noexpiry:0 };
+  docs.forEach(d => counts[docStatus(d)]++);
+  const avgCompliance = vesselStats.length ? Math.round(vesselStats.reduce((s,v) => s+v.pct, 0) / vesselStats.length) : 0;
+  const worst = vesselStats.slice().sort((a,b) => a.pct - b.pct)[0] || null;
+  return { companyName, info, vessels, vesselStats, docs, counts, avgCompliance, worst };
+}
+
+function renderReports(){
+  const c = document.getElementById('content');
+  if (STATE.reportsSelectedCompany){
+    renderCompanyReportDetail(c, STATE.reportsSelectedCompany);
+    return;
+  }
+  const names = [...new Set(STATE.companies.map(v => v.company))].sort();
+  if (names.length === 0){
+    c.innerHTML = `<div class="empty-state"><div class="es-title">No companies yet</div>Add companies and vessels first to generate reports.</div>`;
+    return;
+  }
+  c.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
+    ${names.map(name => {
+      const r = companyReportData(name);
+      const pctColor = r.avgCompliance >= 100 ? 'var(--teal)' : r.avgCompliance >= 60 ? 'var(--amber)' : 'var(--coral)';
+      return `<div class="card">
+        <div style="font-weight:700;font-size:15.5px;margin-bottom:2px;">${escapeHtml(name)}</div>
+        <div class="help-text" style="margin-bottom:14px;">${r.vessels.length} vessel${r.vessels.length===1?'':'s'} · ${r.docs.length} document${r.docs.length===1?'':'s'} on file</div>
+        <div style="display:flex;align-items:baseline;gap:6px;margin-bottom:10px;">
+          <span class="mono" style="font-size:26px;font-weight:700;color:${pctColor};">${r.avgCompliance}%</span>
+          <span class="help-text">avg. compliance</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+          ${r.counts.expired ? `<span class="badge badge-expired">${r.counts.expired} expired</span>` : ''}
+          ${r.counts.expiring ? `<span class="badge badge-expiring">${r.counts.expiring} expiring</span>` : ''}
+          ${!r.info.reminderEmails ? `<span class="badge badge-noexpiry">No reminder email</span>` : ''}
+        </div>
+        <button class="btn btn-secondary btn-sm btn-block" data-view-report="${escapeHtml(name)}">View Report</button>
+      </div>`;
+    }).join('')}
+  </div>`;
+  c.querySelectorAll('[data-view-report]').forEach(b => b.addEventListener('click', () => { STATE.reportsSelectedCompany = b.dataset.viewReport; renderReports(); }));
+}
+
+function renderCompanyReportDetail(c, companyName){
+  const r = companyReportData(companyName);
+  const pctColor = r.avgCompliance >= 100 ? 'var(--teal)' : r.avgCompliance >= 60 ? 'var(--amber)' : 'var(--coral)';
+
+  c.innerHTML = `
+    <button class="btn btn-ghost btn-sm" id="backToReports" style="margin-bottom:14px;">← All Companies</button>
+    <div class="toolbar">
+      <div>
+        <div style="font-family:var(--font-display);font-size:22px;font-weight:600;">${escapeHtml(companyName)}</div>
+        <div class="help-text">Report generated ${new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}${STATE.settings.orgName ? ' · ' + escapeHtml(STATE.settings.orgName) : ''}</div>
+      </div>
+      <button class="btn btn-primary btn-sm" id="downloadReportPdf">Download PDF</button>
+    </div>
+
+    <div class="grid" style="grid-template-columns:1.1fr 1fr;margin-bottom:22px;align-items:stretch;">
+      <div class="card" style="display:flex;align-items:center;gap:22px;">
+        <div id="reportDonut"></div>
+        <div style="flex:1;">${donutLegend(r.counts)}</div>
+      </div>
+      <div class="grid" style="grid-template-columns:1fr 1fr;">
+        <div class="card"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Vessels</div><div style="font-family:var(--font-mono);font-size:28px;font-weight:600;margin-top:6px;">${r.vessels.length}</div></div>
+        <div class="card"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Avg. Compliance</div><div style="font-family:var(--font-mono);font-size:28px;font-weight:600;margin-top:6px;color:${pctColor};">${r.avgCompliance}%</div></div>
+        <div class="card" style="grid-column:1/-1;"><div class="label" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:600;">Reminder Contact</div><div style="margin-top:6px;font-size:13.5px;">${escapeHtml(r.info.reminderEmails)||'<span style="color:var(--coral);">Not on file</span>'}</div></div>
+      </div>
+    </div>
+
+    <div class="section-title">Vessel Compliance Breakdown</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Vessel</th><th>Type</th><th>Required</th><th>On File</th><th>Compliance</th><th>Flags</th></tr></thead>
+      <tbody>${r.vesselStats.map(vs => `<tr>
+        <td>${escapeHtml(vs.vessel.vessel)}</td><td>${escapeHtml(vs.vessel.vtype)}</td>
+        <td class="mono">${vs.requiredAll.length}</td><td class="mono">${vs.presentCount}</td>
+        <td class="mono" style="color:${vs.pct>=100?'var(--teal)':vs.pct>=60?'var(--amber)':'var(--coral)'};font-weight:600;">${vs.pct}%</td>
+        <td>${vs.expiredTypes.length?`<span class="badge badge-expired" style="margin-right:4px;">${vs.expiredTypes.length} expired</span>`:''}${vs.expiringTypes.length?`<span class="badge badge-expiring" style="margin-right:4px;">${vs.expiringTypes.length} expiring</span>`:''}${vs.missing.length?`<span class="badge badge-noexpiry">${vs.missing.length} missing</span>`:''}${vs.fullyCompliant?`<span class="badge badge-active">Compliant</span>`:''}</td>
+      </tr>`).join('') || emptyRow(6)}</tbody>
+    </table></div>
+
+    <div class="section-title">All Documents on File</div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Vessel</th><th>Document</th><th>Number</th><th>Expiry</th><th>Status</th></tr></thead>
+      <tbody>${r.docs.slice().sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999')).map(d => docRowHtml(d)).join('') || emptyRow(5)}</tbody>
+    </table></div>
+  `;
+  document.getElementById('backToReports').addEventListener('click', () => { STATE.reportsSelectedCompany = null; renderReports(); });
+  document.getElementById('reportDonut').innerHTML = buildDonutChart(r.counts);
+  document.getElementById('downloadReportPdf').addEventListener('click', () => exportCompanyReportPdf(r));
+  c.querySelectorAll('table tbody tr[data-id]').forEach(row => row.addEventListener('click', () => openDocumentView(row.dataset.id)));
+}
+
+function exportCompanyReportPdf(r){
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation:'portrait' });
+  const orgName = STATE.settings.orgName || '';
+
+  doc.setFontSize(16); doc.text('Compliance Report: ' + r.companyName, 14, 18);
+  doc.setFontSize(10); doc.setTextColor(100);
+  doc.text('Generated ' + new Date().toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) + (orgName ? ' · ' + orgName : ''), 14, 25);
+  doc.setTextColor(0);
+
+  doc.setFontSize(11);
+  doc.text('Vessels: ' + r.vessels.length, 14, 35);
+  doc.text('Average Compliance: ' + r.avgCompliance + '%', 14, 41);
+  doc.text('Reminder Contact: ' + (r.info.reminderEmails || 'Not on file'), 14, 47);
+  doc.text('Status: ' + r.counts.active + ' active, ' + r.counts.expiring + ' expiring, ' + r.counts.expired + ' expired, ' + r.counts.noexpiry + ' no-expiry', 14, 53);
+
+  doc.autoTable({
+    startY: 60,
+    head: [['Vessel','Type','Required','On File','Compliance','Flags']],
+    body: r.vesselStats.map(vs => [
+      vs.vessel.vessel, vs.vessel.vtype, String(vs.requiredAll.length), String(vs.presentCount), vs.pct + '%',
+      [vs.expiredTypes.length?vs.expiredTypes.length+' expired':'', vs.expiringTypes.length?vs.expiringTypes.length+' expiring':'', vs.missing.length?vs.missing.length+' missing':'', vs.fullyCompliant?'Compliant':''].filter(Boolean).join(', ')
+    ]),
+    styles:{ fontSize:8.5 },
+    headStyles:{ fillColor:[15,36,54] }
+  });
+
+  const afterVesselTableY = doc.lastAutoTable.finalY + 10;
+  doc.setFontSize(12); doc.text('All Documents on File', 14, afterVesselTableY);
+  doc.autoTable({
+    startY: afterVesselTableY + 4,
+    head: [['Vessel','Document','Number','Expiry','Status']],
+    body: r.docs.slice().sort((a,b)=>(a.expiry||'9999').localeCompare(b.expiry||'9999')).map(d => [d.vessel, d.type, d.num, (d.noExpiry==='true'||d.noExpiry===true)?'No expiry':fmtDate(d.expiry), statusLabel(docStatus(d), d)]),
+    styles:{ fontSize:8.5 },
+    headStyles:{ fillColor:[15,36,54] }
+  });
+
+  doc.save('compliance-report-' + r.companyName.replace(/[^a-z0-9]+/gi,'-').toLowerCase() + '.pdf');
 }
 
 /* ============================================================
